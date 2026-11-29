@@ -8,7 +8,11 @@ import { authenticationSession } from '@/lib/authentication-session';
 function socketTarget() {
   const base = apiBaseUrl().replace(/\/+$/, '');
   if (base.startsWith('http://') || base.startsWith('https://')) {
-    return { url: base, path: '/api/socket.io' };
+    const url = new URL(base);
+    return {
+      url: url.origin,
+      path: `${url.pathname.replace(/\/+$/, '')}/api/socket.io`,
+    };
   }
   return {
     url: window.location.origin,

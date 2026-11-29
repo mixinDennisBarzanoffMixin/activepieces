@@ -40,6 +40,7 @@ export type VeritlyAutomationEditorProps = {
 
 type RootProps = VeritlyAutomationEditorProps & {
   register: (flush: (() => Promise<void>) | undefined) => void;
+  failed: (error: Error) => void;
 };
 
 function VeritlyFlush(props: Pick<RootProps, 'register'>) {
@@ -50,7 +51,11 @@ function VeritlyFlush(props: Pick<RootProps, 'register'>) {
   useEffect(() => {
     const save = new ActivepiecesSave(store);
     register(() => save.flush());
-    return () => register(undefined);
+    window.addEventListener('beforeunload', save.protect);
+    return () => {
+      window.removeEventListener('beforeunload', save.protect);
+      register(undefined);
+    };
   }, [register, store]);
 
   return null;
@@ -77,6 +82,10 @@ function VeritlyAutomationEditor(props: RootProps) {
     flow.data?.version,
     flow.data?.projectId,
   );
+
+  useEffect(() => {
+    if (flow.error) props.failed(flow.error);
+  }, [flow.error, props.failed]);
 
   if (flow.isLoading || sample.isLoading || input.isLoading) {
     return (
@@ -116,9 +125,7 @@ function VeritlyAutomationEditor(props: RootProps) {
 }
 
 function VeritlySession(
-  props: React.PropsWithChildren<
-    Pick<VeritlyAutomationEditorProps, 'projectId'>
-  >,
+  props: React.PropsWithChildren<Pick<RootProps, 'projectId' | 'failed'>>,
 ) {
   const [ready, setReady] = useState(false);
 
@@ -137,6 +144,10 @@ function VeritlySession(
     retry: false,
     refetchOnWindowFocus: false,
   });
+
+  useEffect(() => {
+    if (session.error) props.failed(session.error);
+  }, [session.error, props.failed]);
 
   useEffect(() => {
     if (!session.data) return;

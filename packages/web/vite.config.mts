@@ -3,7 +3,7 @@ import path from 'path';
 
 import tsconfigPaths from 'vite-tsconfig-paths';
 import react from '@vitejs/plugin-react';
-import { defineConfig } from 'vite';
+import { defineConfig, type ViteDevServer } from 'vite';
 import checker from 'vite-plugin-checker';
 import tailwindcss from '@tailwindcss/vite';
 import customHtmlPlugin from './vite-plugins/html-plugin';
@@ -12,14 +12,18 @@ export default defineConfig(({ command, mode }) => {
   const isDev =
     (command === 'serve' || mode === 'development') &&
     process.env.VERITLY_SKIP_VITE_CHECKER !== '1';
-  const debug = mode === 'development' || process.env.VERITLY_DEBUG_BUILD === '1';
-  const api = (process.env.ACTIVEPIECES_PROXY_TARGET || 'http://127.0.0.1:3000').replace(/\/+$/, '');
+  const debug =
+    mode === 'development' || process.env.VERITLY_DEBUG_BUILD === '1';
+  const api = (
+    process.env.ACTIVEPIECES_PROXY_TARGET || 'http://127.0.0.1:3000'
+  ).replace(/\/+$/, '');
   const host = new URL(api).host;
 
   const AP_TITLE = 'Activepieces';
   const AP_FAVICON = 'https://activepieces.com/favicon.ico';
 
   return {
+    base: '/activepieces/',
     root: __dirname,
     cacheDir: '../../node_modules/.vite/packages/web',
     server: {
@@ -139,14 +143,30 @@ export default defineConfig(({ command, mode }) => {
       },
     },
     plugins: [
+      {
+        name: 'veritly-readiness',
+        configureServer(server: ViteDevServer) {
+          server.middlewares.use((req, res, next) => {
+            if (req.url !== '/readyz') return next();
+            res.statusCode = 200;
+            res.end();
+          });
+        },
+      },
       react(),
       tailwindcss(),
       tsconfigPaths({
         projects: [
           path.resolve(__dirname, 'tsconfig.json'),
           path.resolve(__dirname, '../../packages/shared/tsconfig.json'),
-          path.resolve(__dirname, '../../packages/server/utils/tsconfig.lib.json'),
-          path.resolve(__dirname, '../../packages/pieces/framework/tsconfig.json'),
+          path.resolve(
+            __dirname,
+            '../../packages/server/utils/tsconfig.lib.json',
+          ),
+          path.resolve(
+            __dirname,
+            '../../packages/pieces/framework/tsconfig.json',
+          ),
           path.resolve(__dirname, '../../packages/pieces/common/tsconfig.json'),
           path.resolve(__dirname, '../../packages/ee/embed-sdk/tsconfig.json'),
         ],

@@ -68,6 +68,12 @@ export class ActivepiecesWorkspaceDriver
     this.#ready = undefined;
   }
 
+  fail(message: IframeOpen<VeritlyAutomationEditorProps>, error: Error) {
+    if (message.request !== this.#current.value?.request) return;
+    this.#ready?.reject(error);
+    this.#ready = undefined;
+  }
+
   dispose() {
     this.#ready?.reject(
       new Error('Activepieces iframe workspace was disposed'),

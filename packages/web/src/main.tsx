@@ -3,7 +3,6 @@ import { StrictMode } from 'react';
 import * as ReactDOM from 'react-dom/client';
 
 import './i18n';
-import App from './app/app';
 import VeritlyAutomationWorkspace from './veritly-workspace';
 
 const root = ReactDOM.createRoot(
@@ -11,7 +10,7 @@ const root = ReactDOM.createRoot(
 );
 const url = new URL(window.location.href);
 
-if (url.pathname === '/veritly/editor') {
+if (url.pathname === '/activepieces/veritly/editor') {
   const origin = url.searchParams.get('parentOrigin')?.trim();
   const frame = url.searchParams.get('frame')?.trim();
   if (!origin || !frame) {
@@ -19,9 +18,11 @@ if (url.pathname === '/veritly/editor') {
   }
   root.render(<VeritlyAutomationWorkspace origin={origin} frame={frame} />);
 } else {
-  root.render(
-    <StrictMode>
-      <App />
-    </StrictMode>,
-  );
+  void import('./app/app').then(({ default: App }) => {
+    root.render(
+      <StrictMode>
+        <App />
+      </StrictMode>,
+    );
+  });
 }

@@ -6,6 +6,15 @@ type Store = {
 export class ActivepiecesSave {
   constructor(private store: Store) {}
 
+  readonly protect = (event: BeforeUnloadEvent) => {
+    const active = document.activeElement;
+    const editing = active instanceof HTMLElement && active.isContentEditable;
+    if (active instanceof HTMLElement) active.blur();
+    if (!editing && !this.store.getState().saving) return;
+    event.preventDefault();
+    event.returnValue = '';
+  };
+
   async flush() {
     if (document.querySelector('[role="dialog"][data-state="open"] form')) {
       throw new Error(

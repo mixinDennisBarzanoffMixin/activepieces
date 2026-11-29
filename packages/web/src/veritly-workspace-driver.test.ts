@@ -12,6 +12,13 @@ const open = codec.open('activepieces:test', 1, 'flows/test.auto', {
 });
 
 describe('ActivepiecesWorkspaceDriver', () => {
+  it('rejects an opening editor when the service request fails', async () => {
+    const driver = new ActivepiecesWorkspaceDriver();
+    const pending = driver.open(open);
+    driver.fail(open, new Error('Service unavailable'));
+    await expect(pending).rejects.toThrow('Service unavailable');
+    driver.dispose();
+  });
   it('publishes current state and waits for save registration', async () => {
     const driver = new ActivepiecesWorkspaceDriver();
     const states: (typeof open | undefined)[] = [];

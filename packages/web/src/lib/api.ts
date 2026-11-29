@@ -19,7 +19,7 @@ export function setVeritlyProjectId(projectId: string) {
 
 export const API_BASE_URL = isRunningCloudInDevMode
   ? 'https://cloud.activepieces.com'
-  : window.location.origin;
+  : `${window.location.origin}/activepieces`;
 export const API_URL = `${API_BASE_URL}/api`;
 
 const disallowedRoutes = [
@@ -92,11 +92,9 @@ function request<TResponse>(
       ...(veritlyProjectId && isApWebsite
         ? { 'x-veritly-project-id': veritlyProjectId }
         : {}),
-      Authorization: getToken(
-        unAuthenticated,
-        isApWebsite,
-        authenticationSession.getToken(),
-      ),
+      Authorization: veritlyProjectId
+        ? undefined
+        : getToken(unAuthenticated, isApWebsite, authenticationSession.getToken()),
     },
   })
     .then((response) =>

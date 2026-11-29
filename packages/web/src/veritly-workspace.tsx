@@ -40,6 +40,13 @@ export default function VeritlyAutomationWorkspace(props: Props) {
     [current, driver],
   );
 
+  const failed = useCallback(
+    (error: Error) => {
+      if (current) driver.fail(current, error);
+    },
+    [current, driver],
+  );
+
   if (!current) {
     return (
       <div className="bg-background flex h-screen w-screen items-center justify-center text-sm text-muted-foreground">
@@ -49,6 +56,10 @@ export default function VeritlyAutomationWorkspace(props: Props) {
   }
 
   return (
-    <VeritlyAutomationEditorRoot {...current.payload} register={register} />
+    <VeritlyAutomationEditorRoot
+      {...current.payload}
+      register={register}
+      failed={failed}
+    />
   );
 }
