@@ -26,6 +26,9 @@ export default defineConfig(({ command, mode }) => {
     base: '/activepieces/',
     root: __dirname,
     cacheDir: '../../node_modules/.vite/packages/web',
+    optimizeDeps: {
+      include: ['@activepieces/shared', '@activepieces/pieces-framework'],
+    },
     server: {
       cors: {
         origin: [
@@ -143,6 +146,18 @@ export default defineConfig(({ command, mode }) => {
       },
     },
     plugins: [
+      {
+        name: 'workspace-dependencies',
+        async handleHotUpdate(ctx) {
+          const roots = ['shared', 'pieces/framework'].map(
+            (dir) => path.resolve(__dirname, '..', dir, 'src') + path.sep,
+          );
+          if (!roots.some((root) => ctx.file.startsWith(root))) return;
+          // Prebundled workspace sources need a fresh optimizer cache too.
+          await ctx.server.restart(true);
+          return [];
+        },
+      },
       {
         name: 'veritly-readiness',
         configureServer(server: ViteDevServer) {
