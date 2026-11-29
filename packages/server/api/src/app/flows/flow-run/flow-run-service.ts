@@ -214,7 +214,7 @@ export const flowRunService = (log: FastifyBaseLogger) => ({
             createdAfter,
             createdBefore,
             excludeFlowRunIds,
-        })
+        }, !isNil(flowRunIds) && flowRunIds.length > 0)
         const cancelParentFlowRuns = await Promise.allSettled(flowRuns.map(flowRun => cancelSingleRun(log, flowRun, platformId)))
         const childFlows = await getAllChildRuns(flowRuns.map(flowRun => flowRun.id))
         log.info({
@@ -501,10 +501,11 @@ async function getAllChildRuns(parentRunIds: string[]): Promise<FlowRun[]> {
 
 async function filterFlowRunsAndApplyFilters(
     params: FilterFlowRunsAndApplyFiltersParams,
+    testing = false,
 ): Promise<FlowRun[]> {
     let query = flowRunRepo().createQueryBuilder('flow_run').where({
         projectId: params.projectId,
-        environment: RunEnvironment.PRODUCTION,
+        environment: testing ? In([RunEnvironment.PRODUCTION, RunEnvironment.TESTING]) : RunEnvironment.PRODUCTION,
     })
 
     if (!isNil(params.flowRunIds) && params.flowRunIds.length > 0) {

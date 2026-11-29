@@ -49,7 +49,6 @@ const BuilderPage = () => {
     flowVersion,
     rightSidebar,
     selectedStepName,
-    removeAllStepTestsListeners,
     selectedStep,
     stepDataPanelView,
     isStepDataPanelOpen,
@@ -59,7 +58,6 @@ const BuilderPage = () => {
     state.flowVersion,
     state.rightSidebar,
     state.selectedStep,
-    state.removeAllStepTestsListeners,
     flowStructureUtil.getStep(
       state.selectedStep ?? '',
       state.flowVersion.trigger,
@@ -69,11 +67,6 @@ const BuilderPage = () => {
     state.setStepDataPanelView,
     state.setStepDataPanelOpen,
   ]);
-  useEffect(() => {
-    return () => {
-      removeAllStepTestsListeners();
-    };
-  }, [removeAllStepTestsListeners]);
   flowCanvasHooks.useShowBuilderIsSavingWarningBeforeLeaving();
   const middlePanelRef = useRef<HTMLDivElement>(null);
   const middlePanelSize = useElementSize(middlePanelRef);

@@ -39,6 +39,7 @@ export const BulkCancelFlowRequestBody = z.object({
     status: z.array(z.union([
         z.literal(FlowRunStatus.PAUSED),
         z.literal(FlowRunStatus.QUEUED),
+        z.literal(FlowRunStatus.RUNNING),
     ])).optional(),
     flowId: z.array(ApId).optional(),
     createdAfter: z.string().optional(),
