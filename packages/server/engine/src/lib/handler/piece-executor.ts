@@ -5,9 +5,9 @@ import dayjs from 'dayjs'
 import { continueIfFailureHandler, runWithExponentialBackoff } from '../helper/error-handling'
 import { flowRunProgressReporter } from '../helper/flow-run-progress-reporter'
 import { pieceLoader } from '../helper/piece-loader'
+import { effectClient, EffectDecision, effectHash } from '../piece-context/effect'
 import { createFileUploader } from '../piece-context/file-uploader'
 import { createFlowsContext } from '../piece-context/flows'
-import { effectClient, EffectDecision, effectHash } from '../piece-context/effect'
 import { createContextStore } from '../piece-context/store'
 import { waitpointClient } from '../piece-context/waitpoint-client'
 import { agentTools } from '../tools'
@@ -284,7 +284,7 @@ async function reconcile(input: ReconcileInput) {
 
 async function dispatch(input: DispatchInput) {
     try {
-        if (input.effect.kind === 'reconcile') return reconcile(input as ReconcileInput)
+        if (input.effect.kind === 'reconcile') return await reconcile(input as ReconcileInput)
         return await input.run(input.context)
     }
     catch (error) {

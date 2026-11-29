@@ -337,7 +337,9 @@ export const flowHooks = {
     isForManualTrigger,
   }: {
     flowVersionId: string;
-    onUpdateRun: (stepResponse: UpdateRunProgressRequest) => void;
+    onUpdateRun: (
+      stepResponse: Pick<UpdateRunProgressRequest, 'flowRun' | 'step'>,
+    ) => void;
     isForManualTrigger: boolean;
   }) => {
     const socket = useSocket();

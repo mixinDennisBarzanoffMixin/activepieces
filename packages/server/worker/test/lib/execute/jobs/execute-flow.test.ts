@@ -129,6 +129,14 @@ function makeMockContext(apiOverrides?: Record<string, vi.Mock>) {
 }
 
 describe('executeFlowJob', () => {
+    it('reports a crashed step without linking an unwritten log file', async () => {
+        const ctx = makeMockContext()
+        const data = makeResumeJobData({ executionType: ExecutionType.BEGIN, stepNameToTest: 'step_1', logsFileId: 'unwritten' })
+        ctx.mockSandbox.execute.mockRejectedValue(new Error('Sandbox exited'))
+        await expect(executeFlowJob.execute(ctx, data)).rejects.toThrow('Sandbox exited')
+        expect(ctx.apiClient.uploadRunLog).toHaveBeenCalledWith(expect.objectContaining({ status: FlowRunStatus.INTERNAL_ERROR, stepNameToTest: 'step_1' }))
+        expect(ctx.apiClient.uploadRunLog).toHaveBeenCalledWith(expect.not.objectContaining({ logsFileId: 'unwritten' }))
+    })
     beforeEach(() => {
         mockGetVersion.mockResolvedValue(makeFlowVersion())
     })

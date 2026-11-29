@@ -11,16 +11,16 @@ import {
   SampleDataFileType,
   StepRunResponse,
   stringifyNullOrUndefined,
-  WebsocketClientEvent,
 } from '@activepieces/shared';
 import { Socket } from 'socket.io-client';
 import { StoreApi } from 'zustand';
 
 import { internalErrorToast } from '@/components/ui/sonner';
-import { flowRunUtils } from '@/features/flow-runs';
+import { flowRunUtils, flowRunsApi } from '@/features/flow-runs';
 
 import { BuilderState } from '../builder-hooks';
 import { defaultAgentOutput, isRunAgent } from '../test-step/agent-test-step';
+import { observe } from '../test-step/observe';
 
 export type UpdateSampleDataParams = {
   stepName: string;
@@ -43,6 +43,7 @@ export type RunState = {
     stepName: string;
   }) => void;
   removeStepTestListener: (stepName: string) => void;
+  cancelStepTest: (step: string) => void;
   stepTestListeners: Record<string, StepTestListener | null | undefined>;
   updateSampleData: (params: UpdateSampleDataParams) => void;
   errorLogs: Record<string, string | null>;
@@ -63,9 +64,8 @@ type RunStateInitialState = {
   socket: Socket;
 };
 type StepTestListener = {
-  onProgress: (response: StepRunResponse) => void;
-  onFinish: (response: StepRunResponse) => void;
-  error: (error: any) => void;
+  stop: () => void;
+  run: string;
 };
 export const createRunState = (
   initialState: RunStateInitialState,
@@ -186,19 +186,9 @@ export const createRunState = (
         return;
       }
       const socket = initialState.socket;
-      console.log('[veritly-ap-test] listen', {
-        runId,
-        stepName,
-        socketConnected: socket.connected,
-        socketId: socket.id,
-      });
+      get().removeStepTestListener(stepName);
       get().beforeStepTestPreparation(step);
       const handleStepFinished = (response: StepRunResponse) => {
-        console.log('[veritly-ap-test] finished event', {
-          expectedRunId: runId,
-          actualRunId: response.runId,
-          success: response.success,
-        });
         if (response.runId === runId) {
           get().removeStepTestListener(stepName);
           if (response.success) {
@@ -237,21 +227,7 @@ export const createRunState = (
           }
         }
       };
-      const handleError = (error: any) => {
-        console.error('[veritly-ap-test] socket error', error);
-        get().removeStepTestListener(stepName);
-        get().revertSampleDataLocallyCallbacks[stepName]?.();
-        console.error(error);
-        internalErrorToast();
-      };
-      socket.on(WebsocketClientEvent.TEST_STEP_FINISHED, handleStepFinished);
-      socket.on('error', handleError);
       const handleOnProgress = (response: StepRunResponse) => {
-        console.log('[veritly-ap-test] progress event', {
-          expectedRunId: runId,
-          actualRunId: response.runId,
-          hasOutput: !!response.output,
-        });
         if (response.runId === runId && response.output) {
           get().setSampleDataLocally({
             stepName: stepName,
@@ -260,33 +236,39 @@ export const createRunState = (
           });
         }
       };
-      socket.on(WebsocketClientEvent.TEST_STEP_PROGRESS, handleOnProgress);
+      const stop = observe({
+        socket,
+        run: runId,
+        step: stepName,
+        finish: handleStepFinished,
+        progress: handleOnProgress,
+      });
       set((state) => ({
         stepTestListeners: {
           ...state.stepTestListeners,
           [stepName]: {
-            onProgress: handleOnProgress,
-            onFinish: handleStepFinished,
-            error: handleError,
+            stop,
+            run: runId,
           },
         },
       }));
     },
+    cancelStepTest: (step) => {
+      const listener = get().stepTestListeners[step];
+      get().removeStepTestListener(step);
+      get().revertSampleDataLocallyCallbacks[step]?.();
+      if (listener)
+        void flowRunsApi
+          .bulkCancel({
+            projectId: get().flow.projectId,
+            flowRunIds: [listener.run],
+          })
+          .catch(() => internalErrorToast());
+    },
     removeStepTestListener: (stepName: string) => {
       set((state) => {
-        const socket = initialState.socket;
         const listeners = state.stepTestListeners[stepName];
-        if (listeners) {
-          socket.off(
-            WebsocketClientEvent.TEST_STEP_FINISHED,
-            listeners.onFinish,
-          );
-          socket.off(
-            WebsocketClientEvent.TEST_STEP_PROGRESS,
-            listeners.onProgress,
-          );
-          socket.off('error', listeners.error);
-        }
+        listeners?.stop();
         const stepTestListeners = { ...state.stepTestListeners };
         stepTestListeners[stepName] = null;
         return {
