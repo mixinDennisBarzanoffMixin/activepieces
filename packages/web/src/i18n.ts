@@ -12,6 +12,9 @@ i18n
   .use(initReactI18next)
   .init({
     fallbackLng: 'en',
+    backend: {
+      loadPath: `${import.meta.env.BASE_URL}locales/{{lng}}/{{ns}}.json`,
+    },
     debug: false,
     interpolation: {
       escapeValue: false, // not needed for react as it escapes by default

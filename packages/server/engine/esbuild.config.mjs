@@ -26,6 +26,9 @@ const buildOptions = {
     minify: !watch,
     metafile: true,
     treeShaking: true,
+    // jsonc-parser's UMD factory aliases require, hiding its relative imports
+    // from esbuild. Select its statically linked ESM entry instead.
+    mainFields: ['module', 'main'],
     alias: {
         '@activepieces/shared': path.resolve(__dirname, '../../shared/src'),
         '@activepieces/pieces-framework': path.resolve(__dirname, '../../pieces/framework/src'),

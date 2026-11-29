@@ -15,6 +15,7 @@ import {
     WorkerProps,
     WorkerSettingsResponse,
     WorkerToApiContract,
+    WorkerJobType,
 } from '@activepieces/shared'
 import { trace } from '@opentelemetry/api'
 import { nanoid } from 'nanoid'
@@ -177,18 +178,22 @@ async function pollAndExecute(apiClient: WorkerToApiContract, sbManager: Sandbox
 
         workerLog.debug({ jobId: job.jobId, jobType: job.jobData.jobType }, 'Job received from poll')
 
+        const parsed = JobData.safeParse(job.jobData)
+        let active = true
         const lockExtensionInterval = setInterval(() => {
             void tryCatch(() => apiClient.extendLock({ jobId: job.jobId, token: job.token, queueName: job.queueName })).then(({ error }) => {
-                if (error) {
+                if (error && active) {
                     workerLog.warn({ error, jobId: job.jobId }, 'Failed to extend lock')
+                    void sbManager.invalidate(workerLog).catch((err) => workerLog.error({ err }, 'Failed to stop sandbox after losing its job lock'))
                 }
             })
-        }, 30_000)
+        }, parsed.success && parsed.data.jobType === WorkerJobType.EXECUTE_FLOW && parsed.data.stepNameToTest ? 1000 : 30_000)
 
         const { data: result, error: execError } = await tryCatch(() =>
             executeJob(apiClient, job, sbManager),
         )
-
+        active = false
+        clearInterval(lockExtensionInterval)
 
         const { error: completeError } = await tryCatch(() =>
             apiClient.completeJob({
@@ -203,8 +208,6 @@ async function pollAndExecute(apiClient: WorkerToApiContract, sbManager: Sandbox
                 response: result?.kind === JobResultKind.SYNCHRONOUS ? result.response : undefined,
             }),
         )
-
-        clearInterval(lockExtensionInterval)
 
         if (completeError) {
             workerLog.error({ error: completeError, jobId: job.jobId }, 'Failed to complete job')

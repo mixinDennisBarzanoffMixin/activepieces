@@ -94,7 +94,11 @@ function request<TResponse>(
         : {}),
       Authorization: veritlyProjectId
         ? undefined
-        : getToken(unAuthenticated, isApWebsite, authenticationSession.getToken()),
+        : getToken(
+            unAuthenticated,
+            isApWebsite,
+            authenticationSession.getToken(),
+          ),
     },
   })
     .then((response) =>

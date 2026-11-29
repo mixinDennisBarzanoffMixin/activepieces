@@ -34,8 +34,7 @@ const TestStepSectionImplementation = React.memo(
       errorMessage,
       consoleLogs,
       isStepBeingTested,
-      removeStepTestListener,
-      revertSampleDataLocally,
+      cancelStepTest,
     ] = useBuilderStateContext((state) => {
       return [
         state.outputSampleData[currentStep.name],
@@ -45,8 +44,7 @@ const TestStepSectionImplementation = React.memo(
           ? state.consoleLogs[currentStep.name]
           : null,
         state.isStepBeingTested,
-        state.removeStepTestListener,
-        state.revertSampleDataLocallyCallbacks[currentStep.name],
+        state.cancelStepTest,
       ];
     });
 
@@ -158,8 +156,7 @@ const TestStepSectionImplementation = React.memo(
             explanationContext={explanationContext}
             pieceDisplayName={pieceModel?.displayName}
             onCancelTesting={() => {
-              removeStepTestListener(currentStep.name);
-              revertSampleDataLocally?.();
+              cancelStepTest(currentStep.name);
             }}
           ></TestSampleDataViewer>
         )}

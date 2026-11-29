@@ -6,6 +6,7 @@ import {
     FileCompression,
     FileType,
     FlowOperationType,
+    FlowRunStatus,
     FlowStatus,
     isFlowRunStateTerminal,
     isNil,
@@ -36,10 +37,11 @@ import { projectService } from '../../project/project-service'
 import { dedupeService } from '../../trigger/dedupe-service'
 import { triggerEventService } from '../../trigger/trigger-events/trigger-event.service'
 import { triggerSourceService } from '../../trigger/trigger-source/trigger-source-service'
+import { officeLease } from '../../veritly/office/office-inbox-service'
 import { getWorkerGroupQueueName, QueueName, RunsMetadataUpsertData } from '../job'
 import { jobBroker } from '../job-queue/job-broker'
-import { officeLease } from '../../veritly/office/office-inbox-service'
 import { machineService } from '../machine/machine-service'
+import { testResult } from './test-result'
 
 const getPollQueueName = (workerGroupId?: string): string => {
     return workerGroupId ? getWorkerGroupQueueName(workerGroupId) : QueueName.WORKER_JOBS
@@ -79,6 +81,8 @@ export function createHandlers(log: FastifyBaseLogger, workerGroupId?: string): 
 
         async uploadRunLog(input) {
             await assertOfficeClaim(input)
+            const run = await flowRunService(log).getOne({ id: input.runId, projectId: input.projectId })
+            if (run?.status === FlowRunStatus.CANCELED) return
             const internalErrorEnabled = system.getEdition() !== ApEdition.CLOUD
             if (internalErrorEnabled && !isNil(input.internalError) && !isNil(input.logsFileId)) {
                 await persistInternalErrorToLogs({
@@ -105,8 +109,9 @@ export function createHandlers(log: FastifyBaseLogger, workerGroupId?: string): 
             await runsMetadataQueue(log).add(logData)
             await assertOfficeClaim(input)
 
-            if (input.stepResponse && input.streamStepProgress === StreamStepProgress.WEBSOCKET) {
-                const stepData = { ...input.stepResponse, projectId: input.projectId }
+            const response = testResult.response(input)
+            if (response && input.streamStepProgress === StreamStepProgress.WEBSOCKET) {
+                const stepData = { ...response, projectId: input.projectId }
                 const isTerminalStatus = isFlowRunStateTerminal({
                     status: input.status,
                     ignoreInternalError: false,
@@ -309,7 +314,7 @@ export function createHandlers(log: FastifyBaseLogger, workerGroupId?: string): 
     }
 }
 
-async function assertOfficeClaim(input: { jobId: string; claim: string }) {
+async function assertOfficeClaim(input: { jobId: string, claim: string }) {
     if (!await officeLease({ id: input.jobId, claim: input.claim })) {
         throw new OfficeWorkerLeaseError()
     }

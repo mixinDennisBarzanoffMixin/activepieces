@@ -27,8 +27,12 @@ export const executeFlowJob: JobHandler<ExecuteFlowJobData, FireAndForgetJobResu
     jobType: WorkerJobType.EXECUTE_FLOW,
     async execute(ctx: JobContext, data: ExecuteFlowJobData): Promise<FireAndForgetJobResult> {
         const timeoutInSeconds = workerSettings.getSettings().FLOW_TIMEOUT_SECONDS
-
-        const flowVersion = await flowCache(ctx.log, ctx.apiClient).getVersion({ flowVersionId: data.flowVersionId })
+        const loaded = await tryCatch(() => flowCache(ctx.log, ctx.apiClient).getVersion({ flowVersionId: data.flowVersionId }))
+        if (loaded.error) {
+            await reportFlowStatus(ctx, data, FlowRunStatus.INTERNAL_ERROR, toInternalError(RunInternalErrorSource.WORKER, loaded.error))
+            throw loaded.error
+        }
+        const flowVersion = loaded.data
         if (isNil(flowVersion)) {
             ctx.log.info({ flowVersionId: data.flowVersionId }, 'Flow version not found, skipping')
             await reportFlowStatus(ctx, data, FlowRunStatus.FAILED)
@@ -45,15 +49,14 @@ export const executeFlowJob: JobHandler<ExecuteFlowJobData, FireAndForgetJobResu
             return { kind: JobResultKind.FIRE_AND_FORGET, status: EngineResponseStatus.INTERNAL_ERROR }
         }
 
-        if (data.executionType === ExecutionType.RESUME && isNil(data.logsFileId)) {
-            throw new ActivepiecesError({
-                code: ErrorCode.RESUME_LOGS_FILE_MISSING,
-                params: { runId: data.runId },
-            }, 'logsFileId is missing for RESUME operation')
-        }
-
         const sandbox = ctx.sandboxManager.acquire({ log: ctx.log, apiClient: ctx.apiClient })
         try {
+            if (data.executionType === ExecutionType.RESUME && isNil(data.logsFileId)) {
+                throw new ActivepiecesError({
+                    code: ErrorCode.RESUME_LOGS_FILE_MISSING,
+                    params: { runId: data.runId },
+                }, 'logsFileId is missing for RESUME operation')
+            }
             await sandbox.start({
                 flowVersionId: flowVersion.id,
                 platformId: data.platformId,
@@ -178,8 +181,8 @@ async function reportFlowStatus(
         projectId: data.projectId,
         streamStepProgress: data.streamStepProgress,
         finishTime: new Date().toISOString(),
-        logsFileId: data.logsFileId,
         internalError,
+        stepNameToTest: data.stepNameToTest,
     })
 
     if (status === FlowRunStatus.INTERNAL_ERROR && isDedicatedWorker()) {

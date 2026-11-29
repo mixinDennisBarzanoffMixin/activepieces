@@ -73,6 +73,7 @@ export const jobQueue = (log: FastifyBaseLogger) => ({
         const queue = await ensureQueueExists({ log, queueName })
         const job = await queue.getJob(jobId)
         if (!isNil(job)) {
+            if (await job.isActive()) return
             await job.remove()
             log.info({
                 jobId,

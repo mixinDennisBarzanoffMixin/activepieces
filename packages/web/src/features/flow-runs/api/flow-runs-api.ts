@@ -35,7 +35,9 @@ export const flowRunsApi = {
     );
   },
   getPopulated(id: string): Promise<FlowRun> {
-    return api.get<FlowRun>(`/v1/flow-runs/${id}`);
+    return api.get<FlowRun>(`/v1/flow-runs/${id}`, undefined, {
+      timeout: 5000,
+    });
   },
   bulkRetry(
     request: BulkActionOnRunsRequestBody,
@@ -54,7 +56,9 @@ export const flowRunsApi = {
   async subscribeToTestFlowOrManualRun(
     socket: Socket,
     request: TestFlowRunRequestBody,
-    onUpdate: (response: UpdateRunProgressRequest) => void,
+    onUpdate: (
+      response: Pick<UpdateRunProgressRequest, 'flowRun' | 'step'>,
+    ) => void,
     isForManualTrigger: boolean,
   ): Promise<void> {
     socket.emit(
@@ -89,10 +93,11 @@ export const flowRunsApi = {
   },
   async testStep(params: TestStepParams): Promise<{ runId: string }> {
     const { request } = params;
-    const stepRun = await api.post<FlowRun>(
-      '/v1/sample-data/test-step',
-      request,
-    );
+    const stepRun = await api.any<FlowRun>('/v1/sample-data/test-step', {
+      method: 'POST',
+      data: request,
+      timeout: 5000,
+    });
     return { runId: stepRun.id };
   },
 };

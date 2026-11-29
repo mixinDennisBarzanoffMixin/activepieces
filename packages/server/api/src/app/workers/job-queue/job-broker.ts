@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto'
-import { ConsumeJobRequest, ConsumeJobResponse, EngineResponseStatus, EngineScope, isNil, JobData, tryCatch } from '@activepieces/shared'
+import { ConsumeJobRequest, ConsumeJobResponse, EngineResponseStatus, EngineScope, FlowRunStatus, isNil, JobData, tryCatch, WorkerJobType } from '@activepieces/shared'
 import { Worker as BullMQWorker, Job, UnrecoverableError } from 'bullmq'
 import { BullMQOtel } from 'bullmq-otel'
 import { FastifyBaseLogger } from 'fastify'
 import { accessTokenManager } from '../../authentication/lib/access-token-manager'
 import { redisConnections } from '../../database/redis-connections'
+import { flowRunService } from '../../flows/flow-run/flow-run-service'
 import { system } from '../../helper/system/system'
 import { AppSystemProp } from '../../helper/system/system-props'
 import { failOfficeJob, finishOfficeJob, officeJobInterceptor } from '../../veritly/office/office-job-interceptor'
@@ -325,6 +326,11 @@ export const jobBroker = (log: FastifyBaseLogger) => ({
             return
         }
         await job.extendLock(input.token, LOCK_DURATION_MS)
+        const data = JobData.parse(job.data)
+        if (data.jobType === WorkerJobType.EXECUTE_FLOW) {
+            const run = await flowRunService(log).getOne({ id: data.runId, projectId: data.projectId })
+            if (run?.status === FlowRunStatus.CANCELED) throw new Error('Flow run cancelled')
+        }
         for (const interceptor of interceptors) {
             if (!interceptor.onJobHeartbeat) continue
             await interceptor.onJobHeartbeat({ jobId: input.jobId, token: input.token, log })

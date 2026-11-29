@@ -54,7 +54,9 @@ const TestFlowWidget = () => {
     flowHooks.useTestFlowOrStartManualTrigger({
       flowVersionId: flowVersion.id,
       isForManualTrigger: isManualTrigger,
-      onUpdateRun: (response: UpdateRunProgressRequest) => {
+      onUpdateRun: (
+        response: Pick<UpdateRunProgressRequest, 'flowRun' | 'step'>,
+      ) => {
         assertNotNullOrUndefined(response.flowRun, 'flowRun');
         const steps = runRef.current?.steps ?? {};
         const startTime =

@@ -1,6 +1,6 @@
 import { Permission } from '@activepieces/shared';
 import { useQueryClient } from '@tanstack/react-query';
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 
 import {
   BuilderInitialState,
@@ -11,6 +11,8 @@ import {
 import { useSocket } from '@/components/providers/socket-provider';
 import { projectHooks } from '@/features/projects';
 import { useAuthorization } from '@/hooks/authorization-hooks';
+
+import { pendingTests } from '../test-step/pending';
 
 type BuilderStateProviderProps = Omit<
   React.PropsWithChildren<BuilderInitialState>,
@@ -39,6 +41,21 @@ export function BuilderStateProvider({
       queryClient,
     });
   }
+
+  const store = storeRef.current;
+  useEffect(() => {
+    pendingTests
+      .read(props.flow.id)
+      .forEach((entry) =>
+        store
+          .getState()
+          .addActionTestListener({ runId: entry.run, stepName: entry.step }),
+      );
+    return () =>
+      Object.values(store.getState().stepTestListeners).forEach((entry) =>
+        entry?.stop(),
+      );
+  }, [store, props.flow.id]);
 
   return (
     <BuilderStateContext.Provider value={storeRef.current}>

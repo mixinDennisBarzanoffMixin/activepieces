@@ -51,7 +51,7 @@ import { FlowRunEntity } from './flow-run-entity'
 import { flowRunSideEffects } from './flow-run-side-effects'
 import { runsMetadataQueue } from './flow-runs-queue'
 
-const CANCELLABLE_STATUSES: FlowRunStatus[] = [FlowRunStatus.PAUSED, FlowRunStatus.QUEUED]
+const CANCELLABLE_STATUSES: FlowRunStatus[] = [FlowRunStatus.PAUSED, FlowRunStatus.QUEUED, FlowRunStatus.RUNNING]
 
 
 const tracer = trace.getTracer('flow-run-service')
@@ -459,6 +459,7 @@ async function cancelSingleRun(log: FastifyBaseLogger, flowRun: FlowRun, platfor
         id: flowRun.id,
         projectId: flowRun.projectId,
         status: FlowRunStatus.CANCELED,
+        finishTime: new Date().toISOString(),
     })
     log.info({
         runId: flowRun.id,
