@@ -9,6 +9,7 @@ import {
     getVeritlySessionResponse,
     resolveVeritlySession,
 } from './veritly-auth'
+import { writer } from './veritly-writer'
 
 const ErrorResponse = z.object({ error: z.string() })
 const Automation = z.object({ path: z.string(), flowId: z.string(), displayName: z.string() })
@@ -81,22 +82,24 @@ export const veritlyAutomationController: FastifyPluginAsyncZod = async (app) =>
                     flowId: z.string(),
                     displayName: z.string(),
                 }),
+                [StatusCodes.FORBIDDEN]: ErrorResponse,
                 [StatusCodes.BAD_REQUEST]: ErrorResponse,
                 [StatusCodes.UNAUTHORIZED]: ErrorResponse,
                 [StatusCodes.SERVICE_UNAVAILABLE]: ErrorResponse,
             },
         },
     }, async (request, reply) => {
-        const session = await resolveVeritlySession({ request, reply })
+        const session = await writer({ request, reply })
         if (!session.ok) return reply.send(session.body)
 
         const veritlyProjectId = session.user.projectId
 
-        const project = await getVeritlyProject({
+        const ctx = await getVeritlyContext({
             log: request.log,
             user: session.user,
             veritlyProjectId,
         })
+        const project = ctx.project
         const page = await flowService(request.log).list({
             projectIds: [project.id],
             versionState: FlowVersionState.DRAFT,
@@ -107,7 +110,7 @@ export const veritlyAutomationController: FastifyPluginAsyncZod = async (app) =>
         const flow = existing ? existing : await flowService(request.log).create({
             projectId: project.id,
             externalId,
-            ownerId: project.ownerId,
+            ownerId: ctx.user.id,
             request: {
                 projectId: project.id,
                 displayName: request.body.displayName,
@@ -134,13 +137,14 @@ export const veritlyAutomationController: FastifyPluginAsyncZod = async (app) =>
             body: z.object({ path: z.string().min(1), displayName: z.string().min(1) }),
             response: {
                 [StatusCodes.OK]: Automation,
+                [StatusCodes.FORBIDDEN]: ErrorResponse,
                 [StatusCodes.BAD_REQUEST]: ErrorResponse,
                 [StatusCodes.UNAUTHORIZED]: ErrorResponse,
                 [StatusCodes.NOT_FOUND]: ErrorResponse,
             },
         },
     }, async (request, reply) => {
-        const session = await resolveVeritlySession({ request, reply })
+        const session = await writer({ request, reply })
         if (!session.ok) return reply.send(session.body)
         const scope = session.user.projectId
         const ctx = await getVeritlyContext({ log: request.log, user: session.user, veritlyProjectId: scope })
@@ -157,7 +161,7 @@ export const veritlyAutomationController: FastifyPluginAsyncZod = async (app) =>
                         veritly: {
                             path: request.body.path,
                             projectId: scope,
-                            creatorUserId: session.user.id,
+                            creatorUserId: creator(flow.metadata),
                         },
                     },
                 },
@@ -185,12 +189,13 @@ export const veritlyAutomationController: FastifyPluginAsyncZod = async (app) =>
             params: z.object({ flowId: z.string().min(1) }),
             response: {
                 [StatusCodes.OK]: z.object({ ok: z.literal(true) }),
+                [StatusCodes.FORBIDDEN]: ErrorResponse,
                 [StatusCodes.BAD_REQUEST]: ErrorResponse,
                 [StatusCodes.UNAUTHORIZED]: ErrorResponse,
             },
         },
     }, async (request, reply) => {
-        const session = await resolveVeritlySession({ request, reply })
+        const session = await writer({ request, reply })
         if (!session.ok) return reply.send(session.body)
         const scope = session.user.projectId
         const project = await getVeritlyProject({ log: request.log, user: session.user, veritlyProjectId: scope })
@@ -204,12 +209,13 @@ export const veritlyAutomationController: FastifyPluginAsyncZod = async (app) =>
         schema: {
             response: {
                 [StatusCodes.OK]: z.object({ ok: z.literal(true) }),
+                [StatusCodes.FORBIDDEN]: ErrorResponse,
                 [StatusCodes.BAD_REQUEST]: ErrorResponse,
                 [StatusCodes.UNAUTHORIZED]: ErrorResponse,
             },
         },
     }, async (request, reply) => {
-        const session = await resolveVeritlySession({ request, reply })
+        const session = await writer({ request, reply })
         if (!session.ok) return reply.send(session.body)
         const scope = session.user.projectId
         const project = await getVeritlyProject({ log: request.log, user: session.user, veritlyProjectId: scope })
@@ -230,6 +236,13 @@ export const veritlyAutomationController: FastifyPluginAsyncZod = async (app) =>
 
 function flowExternalId(veritlyProjectId: string, path: string) {
     return `veritly:automation:${veritlyProjectId}:${path}`
+}
+
+function creator(meta: unknown) {
+    if (!record(meta) || !record(meta.veritly) || typeof meta.veritly.creatorUserId !== 'string') {
+        throw new Error('Flow has no originating owner')
+    }
+    return meta.veritly.creatorUserId
 }
 
 function flowPath(flow: { externalId?: string | null, metadata?: Record<string, unknown> | null }, scope: string) {
