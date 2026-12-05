@@ -1,7 +1,7 @@
 
 import { z } from 'zod'
 import { isNil } from '../../core/common'
-import { ApplicationEvent } from '../../ee/audit-events'
+import { ApplicationEvent } from '../../platform/audit-events'
 import { ResumeReason, StreamStepProgress, TriggerHookType, TriggerPayload } from '../engine'
 import { ExecutionType } from '../flow-run/execution/execution-output'
 import { RunEnvironment } from '../flow-run/flow-run'

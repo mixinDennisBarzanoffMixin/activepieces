@@ -5,6 +5,10 @@ import path from 'path'
 import { fileURLToPath } from 'url'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
+const cfg = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../../tsconfig.base.json'), 'utf8'))
+const sdk = path.resolve(__dirname, '../../..', cfg.compilerOptions.paths['@veritly/contracts'][0])
+const ext = sdk.endsWith('.d.ts') ? '.js' : path.extname(sdk)
+const native = (name) => path.join(path.dirname(sdk), name + ext)
 const outputPath = path.resolve(__dirname, '../../../dist/packages/engine/main.js')
 const outdir = path.resolve(__dirname, '../../../dist/packages/engine')
 
@@ -33,10 +37,10 @@ const buildOptions = {
         '@activepieces/shared': path.resolve(__dirname, '../../shared/src'),
         '@activepieces/pieces-framework': path.resolve(__dirname, '../../pieces/framework/src'),
         '@activepieces/pieces-common': path.resolve(__dirname, '../../pieces/common/src'),
-        '@veritly/contracts/client': path.resolve(__dirname, '../../../../veritly-contracts/typescript/src/client.ts'),
-        '@veritly/contracts/zod': path.resolve(__dirname, '../../../../veritly-contracts/typescript/src/zod.ts'),
-        '@veritly/contracts/schema': path.resolve(__dirname, '../../../../veritly-contracts/typescript/src/schema.ts'),
-        '@veritly/contracts': path.resolve(__dirname, '../../../../veritly-contracts/typescript/src/index.ts'),
+        '@veritly/contracts/client': native('client'),
+        '@veritly/contracts/zod': native('zod'),
+        '@veritly/contracts/schema': native('schema'),
+        '@veritly/contracts': native('index'),
     },
     external: ['isolated-vm', 'utf-8-validate', 'bufferutil'],
     plugins: [

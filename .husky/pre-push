@@ -1,6 +1,8 @@
 #!/usr/bin/env sh
 . "$(dirname -- "$0")/_/husky.sh"
 
+bun scripts/check-community.ts || exit 1
+
 if [ -n "${SKIP_CHECK:-}" ]; then
   exit 0
 fi

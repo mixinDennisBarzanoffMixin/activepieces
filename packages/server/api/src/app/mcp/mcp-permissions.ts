@@ -1,7 +1,7 @@
 import { ActivepiecesError, ApEdition, ErrorCode, isNil, McpToolDefinition, Permission } from '@activepieces/shared'
 import { FastifyBaseLogger } from 'fastify'
-import { getPrincipalRoleOrThrow } from '../ee/authentication/project-role/rbac-middleware'
 import { system } from '../helper/system/system'
+import { membership } from '../veritly/membership'
 
 const EDITION_REQUIRES_RBAC = [ApEdition.CLOUD, ApEdition.ENTERPRISE].includes(system.getEdition())
 
@@ -15,8 +15,9 @@ export async function resolvePermissionChecker({ userId, projectId, log }: {
     }
 
     try {
-        const role = await getPrincipalRoleOrThrow(userId, projectId, log)
-        const permissionSet = new Set(role.permissions ?? [])
+        const role = await membership(log).getRole({ userId, projectId })
+        if (!role) throw new ActivepiecesError({ code: ErrorCode.AUTHORIZATION, params: { message: 'Project access is denied' } })
+        const permissionSet = new Set(role.permissions)
         return buildChecker((permission, toolTitle) => {
             if (isNil(permission) || permissionSet.has(permission)) {
                 return null

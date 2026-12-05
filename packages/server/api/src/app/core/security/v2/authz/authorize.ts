@@ -1,10 +1,9 @@
 import { ActivepiecesError, ErrorCode, isNil, Permission, PlatformRole, Principal, PrincipalType, UserIdentityProvider } from '@activepieces/shared'
 import { FastifyBaseLogger } from 'fastify'
-import { userIdentityService } from '../../../../authentication/user-identity/user-identity-service'
-import { rbacService } from '../../../../ee/authentication/project-role/rbac-service'
-import { projectMemberService } from '../../../../ee/projects/project-members/project-member.service'
-import { userService } from '../../../../user/user-service'
 import { engineLease } from '../../../../authentication/lib/engine-lease'
+import { userIdentityService } from '../../../../authentication/user-identity/user-identity-service'
+import { userService } from '../../../../user/user-service'
+import { membership } from '../../../../veritly/membership'
 import { AuthorizationRouteSecurity, ProjectAuthorizationConfig } from '../../authorization/authorization'
 import { AuthorizationType, RouteKind } from '../../authorization/common'
 
@@ -63,7 +62,7 @@ async function assertNonEmbedOrAdmin(principal: Principal, log: FastifyBaseLogge
             },
         })
     }
-    const hasInvitePermission = await projectMemberService(log).hasPermissionOnAnyProject({
+    const hasInvitePermission = await membership(log).hasPermissionOnAnyProject({
         userId: user.id,
         platformId: user.platformId,
         permission: Permission.WRITE_INVITATION,
@@ -103,7 +102,7 @@ async function assertAccessToProject(principal: Principal, projectSecurity: Proj
             },
         })
     }
-    await rbacService(log).assertPrinicpalAccessToProject({ principal, permission: projectSecurity.permission, projectId: projectSecurity.projectId })
+    await membership(log).assert({ principal, permission: projectSecurity.permission, projectId: projectSecurity.projectId })
 }
 
 

@@ -1,3 +1,4 @@
+import { safeHttp } from '@activepieces/server-utils'
 import {
     ActivepiecesError,
     ErrorCode,
@@ -6,19 +7,20 @@ import {
     SeekPage,
     Template,
 } from '@activepieces/shared'
+import { z } from 'zod'
 
 const TEMPLATES_SOURCE_URL = 'https://cloud.activepieces.com/api/v1/templates'
 
 export const communityTemplates = {
     getOrThrow: async (id: string): Promise<Template> => {
         const url = `${TEMPLATES_SOURCE_URL}/${id}`
-        const response = await fetch(url, {
+        const response = await safeHttp.axios.get(url, {
             method: 'GET',
             headers: {
                 'Content-Type': 'application/json',
             },
         })
-        if (!response.ok) {
+        if (response.status !== 200) {
             throw new ActivepiecesError({
                 code: ErrorCode.ENTITY_NOT_FOUND,
                 params: {
@@ -28,31 +30,28 @@ export const communityTemplates = {
                 },
             })
         }
-        const template = await response.json()
-        return template
+        return Template.parse(response.data)
     },
     getCategories: async (): Promise<string[]> => {
         const url = `${TEMPLATES_SOURCE_URL}/categories`
-        const response = await fetch(url, {
+        const response = await safeHttp.axios.get(url, {
             method: 'GET',
             headers: {
                 'Content-Type': 'application/json',
             },
         })
-        const categories = await response.json()
-        return categories
+        return z.array(z.string()).parse(response.data)
     },
     list: async (request: ListTemplatesRequestQuery): Promise<SeekPage<Template>> => {
         const queryString = convertToQueryString(request)
         const url = `${TEMPLATES_SOURCE_URL}?${queryString}`
-        const response = await fetch(url, {
+        const response = await safeHttp.axios.get(url, {
             method: 'GET',
             headers: {
                 'Content-Type': 'application/json',
             },
         })
-        const templates = await response.json()
-        return templates
+        return z.object({ data: z.array(Template), next: z.string().nullable(), previous: z.string().nullable() }).parse(response.data)
     },
 }
 

@@ -1,12 +1,10 @@
 import { cryptoUtils } from '@activepieces/server-utils'
-import { ActivepiecesError, ApEdition, ApFlagId, assertNotNullOrUndefined, AuthenticationResponse, ErrorCode, isNil, OtpType, PlatformWithoutSensitiveData, User, UserIdentity, UserIdentityProvider } from '@activepieces/shared'
+import { ActivepiecesError, ApEdition, ApFlagId, assertNotNullOrUndefined, AuthenticationResponse, ErrorCode, isNil, PlatformWithoutSensitiveData, User, UserIdentity, UserIdentityProvider } from '@activepieces/shared'
 import { FastifyBaseLogger } from 'fastify'
-import { otpService } from '../ee/authentication/otp/otp-service'
 import { flagService } from '../flags/flag.service'
 import { system } from '../helper/system/system'
 import { platformService } from '../platform/platform.service'
 import { userService } from '../user/user-service'
-import { userInvitationsService } from '../user-invitations/user-invitation.service'
 import { authenticationUtils } from './authentication-utils'
 import { userIdentityService } from './user-identity/user-identity-service'
 
@@ -35,7 +33,6 @@ export const authenticationService = (log: FastifyBaseLogger) => ({
                 identity: userIdentity,
                 platformId,
             })
-            await userInvitationsService(log).provisionUserInvitation({ email: params.email })
 
             log.info({ email: params.email, platformId }, 'User signed up to existing platform')
             return authenticationUtils(log).getProjectAndToken({
@@ -45,16 +42,14 @@ export const authenticationService = (log: FastifyBaseLogger) => ({
             })
         }
 
-        const hasInvitations = await userInvitationsService(log).hasAnyAcceptedInvitationsForEmail({ email: params.email })
         const isFederatedProvider = params.provider === UserIdentityProvider.GOOGLE || params.provider === UserIdentityProvider.JWT || params.provider === UserIdentityProvider.SAML
         const userIdentity = await userIdentityService(log).create({
             ...params,
-            verified: hasInvitations || isFederatedProvider,
+            verified: isFederatedProvider,
         })
         await sendVerificationOrAutoVerify(userIdentity, log)
         await flagService(log).save({ id: ApFlagId.USER_CREATED, value: true })
         await authenticationUtils(log).saveNewsLetterSubscriber(userIdentity)
-        await userInvitationsService(log).provisionUserInvitation({ email: params.email })
 
         const preferredPlatformId = await getPreferredPlatformId(userIdentity.id, log)
         if (!isNil(preferredPlatformId)) {
@@ -149,7 +144,6 @@ export const authenticationService = (log: FastifyBaseLogger) => ({
             identity: userIdentity,
             platformId,
         })
-        await userInvitationsService(log).provisionUserInvitation({ email: params.email })
         return authenticationUtils(log).getProjectAndToken({
             userId: user.id,
             platformId,
@@ -200,22 +194,7 @@ async function getUserForPlatform(identityId: string, platform: PlatformWithoutS
 }
 
 async function sendVerificationOrAutoVerify(userIdentity: UserIdentity, log: FastifyBaseLogger): Promise<void> {
-    const edition = system.getEdition()
-    switch (edition) {
-        case ApEdition.CLOUD:
-            if (!userIdentity.verified) {
-                await otpService(log).createAndSend({
-                    platformId: null,
-                    email: userIdentity.email,
-                    type: OtpType.EMAIL_VERIFICATION,
-                })
-            }
-            break
-        case ApEdition.COMMUNITY:
-        case ApEdition.ENTERPRISE:
-            await userIdentityService(log).verify(userIdentity.id)
-            break
-    }
+    await userIdentityService(log).verify(userIdentity.id)
 }
 
 async function getPreferredPlatformIdForFederatedAuthn(email: string, log: FastifyBaseLogger): Promise<string | null> {

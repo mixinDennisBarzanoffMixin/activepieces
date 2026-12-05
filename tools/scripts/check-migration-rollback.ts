@@ -5,7 +5,6 @@ import { Migration } from '../../packages/server/api/src/app/database/migration'
 const MIGRATION_DIRS = [
     'packages/server/api/src/app/database/migration/postgres',
     'packages/server/api/src/app/database/migration/common',
-    'packages/server/api/src/app/ee/database/migrations/postgres',
 ]
 
 function getChangedMigrationFiles(): string[] {

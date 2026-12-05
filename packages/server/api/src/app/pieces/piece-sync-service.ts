@@ -1,7 +1,9 @@
-import { apVersionUtil } from '@activepieces/server-utils'
+import { PieceMetadataModel } from '@activepieces/pieces-framework'
+import { apVersionUtil, safeHttp } from '@activepieces/server-utils'
 import { groupBy, PieceSyncMode, PieceType, tryCatch } from '@activepieces/shared'
 import { FastifyBaseLogger } from 'fastify'
 import semver from 'semver'
+import { z } from 'zod'
 import { rejectedPromiseHandler } from '../helper/promise-handler'
 import { system } from '../helper/system/system'
 import { AppSystemProp } from '../helper/system/system-props'
@@ -79,12 +81,12 @@ async function installNewPieces(cloudPieces: PieceRegistryResponse[], dbPieces: 
         const currentBatch = newPiecesToFetch.slice(done, done + batchSize)
         await Promise.all(currentBatch.map(async (piece) => {
             const url = `${CLOUD_API_URL}/${piece.name}${piece.version ? '?version=' + piece.version : ''}`
-            const response = await fetch(url)
-            if (!response.ok) {
+            const response = await safeHttp.axios.get<PieceMetadataModel>(url, { validateStatus: () => true })
+            if (response.status !== 200) {
                 log.warn({ pieceName: piece.name, version: piece.version, status: response.status }, '[pieceSyncService#installNewPieces] Error reading piece metadata')
                 return
             }
-            const pieceMetadata = await response.json()
+            const pieceMetadata = response.data
             const { error } = await tryCatch(() => pieceMetadataService(log).create({
                 pieceMetadata,
                 packageType: pieceMetadata.packageType,
@@ -107,11 +109,11 @@ async function listCloudPieces(): Promise<PieceRegistryResponse[]> {
     const queryParams = new URLSearchParams()
     queryParams.append('edition', system.getEdition())
     queryParams.append('release', apVersionUtil.getCurrentRelease())
-    const response = await fetch(`${CLOUD_API_URL}/registry?${queryParams.toString()}`)
-    if (!response.ok) {
+    const response = await safeHttp.axios.get(`${CLOUD_API_URL}/registry?${queryParams.toString()}`, { validateStatus: () => true })
+    if (response.status !== 200) {
         throw new Error(`Failed to fetch cloud pieces: ${response.status}`)
     }
-    const pieces: PieceRegistryResponse[] = await response.json()
+    const pieces = z.array(z.object({ name: z.string(), version: z.string() })).parse(response.data)
     const piecesByName = groupBy(pieces, p => p.name)
     const latest = []
     const others = []

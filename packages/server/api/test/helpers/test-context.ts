@@ -12,9 +12,9 @@ import {
 import { FastifyInstance, InjectOptions } from 'fastify'
 import { generateMockToken } from './auth'
 import { db } from './db'
+import { membership } from '../../src/app/veritly/membership'
+import { system } from '../../src/app/helper/system/system'
 import {
-    createMockApiKey,
-    createMockProjectMember,
     mockAndSaveBasicSetup,
     mockBasicUser,
 } from './mocks'
@@ -53,17 +53,11 @@ export async function createMemberContext(
         },
     })
 
-    const projectRole = await db.findOneByOrFail<ProjectRole>('project_role', {
-        name: params.projectRole,
-    })
-
-    const mockProjectMember = createMockProjectMember({
+    await membership(system.globalLogger()).upsert({
         userId: mockUser.id,
-        platformId: parentCtx.platform.id,
         projectId: parentCtx.project.id,
-        projectRoleId: projectRole.id,
+        projectRoleName: params.projectRole,
     })
-    await db.save('project_member', mockProjectMember)
 
     const token = await generateMockToken({
         id: mockUser.id,
@@ -80,23 +74,6 @@ export async function createMemberContext(
     })
 }
 
-export async function createServiceContext(
-    app: FastifyInstance,
-    parentCtx: TestContext,
-): Promise<TestContext> {
-    const mockApiKey = createMockApiKey({
-        platformId: parentCtx.platform.id,
-    })
-    await db.save('api_key', mockApiKey)
-
-    return buildContext(app, {
-        userIdentity: parentCtx.userIdentity,
-        user: parentCtx.user,
-        platform: parentCtx.platform,
-        project: parentCtx.project,
-        token: mockApiKey.value,
-    })
-}
 
 function buildContext(app: FastifyInstance, data: ContextData): TestContext {
     const makeRequest = (method: string) => {
