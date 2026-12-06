@@ -2,6 +2,7 @@ import {
   ApFlagId,
   FlowRunStatus,
   isFlowRunStateTerminal,
+  isFailedState,
   StepOutputStatus,
 } from '@activepieces/shared';
 import { useReactFlow } from '@xyflow/react';
@@ -138,7 +139,7 @@ const RunInfoWidget = () => {
 
         <div className="flex items-center gap-2">
           <ResumeLiveFollowButton isRunTerminal={isRunTerminal} />
-          {run.failedStep && (
+          {run.failedStep && isFailedState(run.status) && (
             <JumpToFailedStepButton failedStepName={run.failedStep.name} />
           )}
           <EditFlowOrViewDraftButton

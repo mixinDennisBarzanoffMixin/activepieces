@@ -27,10 +27,11 @@ import { SocketProvider } from '@/components/providers/socket-provider';
 import { Toaster } from '@/components/ui/sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { flowsApi, sampleDataHooks } from '@/features/flows';
+import { useAuthorization } from '@/hooks/authorization-hooks';
 import { api, setVeritlyProjectId } from '@/lib/api';
 import { authenticationSession } from '@/lib/authentication-session';
-import { useAuthorization } from '@/hooks/authorization-hooks';
 
+import { VeritlyRuns } from './veritly-runs';
 import { ActivepiecesSave } from './veritly-save';
 
 export type VeritlyAutomationEditorProps = {
@@ -45,7 +46,9 @@ type RootProps = VeritlyAutomationEditorProps & {
   failed: (error: Error) => void;
 };
 
-function VeritlyFlush(props: Pick<RootProps, 'register'> & { enabled: boolean }) {
+function VeritlyFlush(
+  props: Pick<RootProps, 'register'> & { enabled: boolean },
+) {
   const store = useContext(BuilderStateContext);
   if (!store) throw new Error('Missing Activepieces builder store');
   const register = props.register;
@@ -94,7 +97,12 @@ function VeritlyAutomationEditor(props: RootProps) {
     if (flow.error) props.failed(flow.error);
   }, [flow.error, props.failed]);
 
-  if (flow.isLoading || sample.isLoading || input.isLoading || permissions.isFetchingProjectRole) {
+  if (
+    flow.isLoading ||
+    sample.isLoading ||
+    input.isLoading ||
+    permissions.isFetchingProjectRole
+  ) {
     return (
       <div className="bg-background flex h-full w-full items-center justify-center">
         <LoadingSpinner isLarge={true} />
@@ -113,7 +121,9 @@ function VeritlyAutomationEditor(props: RootProps) {
     );
   }
 
-  const readonly = flow.data.ownerId !== authenticationSession.getCurrentUserId() || !permissions.checkAccess(Permission.WRITE_FLOW);
+  const readonly =
+    flow.data.ownerId !== authenticationSession.getCurrentUserId() ||
+    !permissions.checkAccess(Permission.WRITE_FLOW);
   return (
     <ReactFlowProvider>
       <BuilderStateProvider
@@ -126,7 +136,12 @@ function VeritlyAutomationEditor(props: RootProps) {
         inputSampleData={input.data ?? {}}
       >
         <VeritlyFlush register={props.register} enabled={!readonly} />
-        <BuilderPage />
+        <div className="flex h-full min-h-0 flex-col">
+          <VeritlyRuns editable={!readonly} />
+          <div className="min-h-0 flex-1">
+            <BuilderPage />
+          </div>
+        </div>
       </BuilderStateProvider>
     </ReactFlowProvider>
   );
