@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { EnginePrincipal, FlowActionType, flowStructureUtil } from '@activepieces/shared'
 import { strict } from '@veritly/contracts/zod'
+import { FastifyRequest } from 'fastify'
 import { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
 import { z } from 'zod'
 import { securityAccess } from '../core/security/authorization/fastify-security'
@@ -14,27 +15,41 @@ const body = z.object({
     slot: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
     command: strict.WorkflowActivityCommand,
 }).strict()
+const agent = body.extend({ command: strict.WorkflowAgentCommand })
+const sheet = body.omit({ command: true }).extend({ agent: z.string().min(1), target: strict.WorkflowSheet })
+const data = '@activepieces/piece-veritly-data'
 
 export const activities: FastifyPluginAsyncZod = async (app) => {
     app.post('/worker/activities', {
         config: { security: securityAccess.engine() },
         schema: { body, response: { 200: strict.WorkflowActivityReceipt } },
     }, async (request) => {
-        const principal = Reflect.get(request, 'principal') as EnginePrincipal
-        if (principal.scope.kind !== 'flow') return denied()
-        const flow = await flowService(request.log).getOneOrThrow({ id: principal.scope.flowId, projectId: principal.projectId })
-        const version = await flowVersionService(request.log).getOneOrThrow(principal.scope.flowVersionId)
-        if (version.flowId !== flow.id) return denied()
-        const step = flowStructureUtil.getStep(request.body.step, version.trigger)
-        if (step?.type !== FlowActionType.PIECE || step.settings.pieceName !== '@activepieces/piece-veritly-data' || step.settings.actionName !== 'query_model') return denied()
-        return binding(request.log).activity({
-            flow: flow.id,
-            project: principal.projectId,
-            run: principal.scope.runId === undefined ? createHash('sha256').update(principal.id).digest('hex') : principal.scope.runId,
-            step: request.body.step,
-            claim: principal.claim,
-            slot: request.body.slot,
-            command: request.body.command,
-        })
+        return binding(request.log).activity({ ...await scope(request, request.body.step, 'query_model', data), ...request.body })
     })
+    app.post('/worker/agents', {
+        config: { security: securityAccess.engine() },
+        schema: { body: agent, response: { 200: strict.WorkflowAgentStatus } },
+    }, async (request) => {
+        return binding(request.log).agent({ ...await scope(request, request.body.step, 'ai_agent', data), ...request.body })
+    })
+    app.post('/worker/sheets', {
+        config: { security: securityAccess.engine() },
+        schema: { body: sheet, response: { 200: strict.WorkflowSheetReceipt } },
+    }, async (request) => {
+        return binding(request.log).sheet({ ...await scope(request, request.body.step, 'write_summary', '@activepieces/piece-veritly-office'), ...request.body })
+    })
+}
+
+async function scope(request: FastifyRequest, name: string, action: string, piece: string) {
+    const principal = Reflect.get(request, 'principal') as EnginePrincipal
+    if (principal.scope.kind !== 'flow') return denied()
+    const flow = await flowService(request.log).getOneOrThrow({ id: principal.scope.flowId, projectId: principal.projectId })
+    const version = await flowVersionService(request.log).getOneOrThrow(principal.scope.flowVersionId)
+    if (version.flowId !== flow.id) return denied()
+    const step = flowStructureUtil.getStep(name, version.trigger)
+    if (step?.type !== FlowActionType.PIECE || step.settings.pieceName !== piece || step.settings.actionName !== action) return denied()
+    return {
+        flow: flow.id, project: principal.projectId, claim: principal.claim,
+        run: principal.scope.runId === undefined ? createHash('sha256').update(principal.id).digest('hex') : principal.scope.runId,
+    }
 }

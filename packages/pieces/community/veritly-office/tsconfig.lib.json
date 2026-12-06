@@ -8,8 +8,7 @@
       "@activepieces/pieces-framework": ["../../framework/dist/src/index.d.ts"],
       "@activepieces/shared": ["../../../shared/dist/src/index.d.ts"],
       "@veritly/contracts": ["../../../../../veritly-contracts/typescript/src/index.ts"],
-      "@veritly/contracts/client": ["../../../../../veritly-contracts/typescript/src/client.ts"],
-      "@veritly/contracts/zod": ["../../../../../veritly-contracts/typescript/src/zod.ts"]
+      "@veritly/contracts/*": ["../../../../../veritly-contracts/typescript/src/*"]
     },
     "outDir": "./dist",
     "declaration": true,

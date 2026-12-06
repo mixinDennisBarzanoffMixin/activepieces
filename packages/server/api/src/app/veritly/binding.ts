@@ -1,5 +1,6 @@
+import { createHash } from 'node:crypto'
 import { safeHttp } from '@activepieces/server-utils'
-import { WorkflowActivityCommand, WorkflowOperation } from '@veritly/contracts'
+import { WorkflowActivityCommand, WorkflowAgentCommand, WorkflowOperation, WorkflowSheet } from '@veritly/contracts'
 import { decodeRouteResponse, routes } from '@veritly/contracts/client'
 import { FastifyBaseLogger } from 'fastify'
 import { z } from 'zod'
@@ -17,8 +18,20 @@ const repo = repoFactory(BindingEntity)
 const schema = z.object({ veritly: z.object({ projectId: z.string() }) })
 
 export const binding = (log: FastifyBaseLogger) => ({
+    async sheet(input: { flow: string, project: string, run: string, step: string, claim: string, slot: string, agent: string, target: WorkflowSheet }) {
+        const token = await binding(log).permit({ ...input, step: scope(input), operation: 'write' })
+        const project = schema.parse((await projectRepo().findOneByOrFail({ id: input.project })).metadata).veritly.projectId
+        const res = await call('workflow_sheet', project, undefined, { token, slot: input.slot, agent: input.agent, target: input.target })
+        return decodeRouteResponse('server', 'workflow_sheet', res.status, res.data)
+    },
+    async agent(input: { flow: string, project: string, run: string, step: string, claim: string, slot: string, command: WorkflowAgentCommand }) {
+        const token = await binding(log).permit({ ...input, step: scope(input), operation: 'ai' })
+        const project = schema.parse((await projectRepo().findOneByOrFail({ id: input.project })).metadata).veritly.projectId
+        const res = await call('workflow_agent', project, undefined, { token, slot: input.slot, command: input.command })
+        return decodeRouteResponse('server', 'workflow_agent', res.status, res.data)
+    },
     async activity(input: { flow: string, project: string, run: string, step: string, claim: string, slot: string, command: WorkflowActivityCommand }) {
-        const token = await binding(log).permit({ ...input, operation: 'read' })
+        const token = await binding(log).permit({ ...input, step: scope(input), operation: 'read' })
         const project = schema.parse((await projectRepo().findOneByOrFail({ id: input.project })).metadata).veritly.projectId
         const res = await call('workflow_activity', project, undefined, { token, slot: input.slot, command: input.command })
         return decodeRouteResponse('server', 'workflow_activity', res.status, res.data)
@@ -58,7 +71,13 @@ export const binding = (log: FastifyBaseLogger) => ({
     },
 })
 
-async function call(route: 'workflow_binding' | 'workflow_permit' | 'workflow_revoke' | 'workflow_activity', project: string, token: string | undefined, body: unknown, flow = '') {
+function scope(input: { step: string, slot: string }) {
+    // Parallel loop iterations have separate grants; replacing one claim cannot
+    // invalidate a sibling iteration's already admitted operation.
+    return createHash('sha256').update(JSON.stringify([input.step, input.slot])).digest('hex')
+}
+
+async function call(route: 'workflow_binding' | 'workflow_permit' | 'workflow_revoke' | 'workflow_activity' | 'workflow_agent' | 'workflow_sheet', project: string, token: string | undefined, body: unknown, flow = '') {
     const res = await safeHttp.axios.request({
         url: new URL(routes[route].path.replace('{project}', encodeURIComponent(project)).replace('{flow}', encodeURIComponent(flow)), edge()).toString(),
         method: route === 'workflow_revoke' ? 'DELETE' : 'POST',
@@ -66,7 +85,7 @@ async function call(route: 'workflow_binding' | 'workflow_permit' | 'workflow_re
         headers: { host: authority(), ...(token === undefined ? {} : { authorization: `Bearer ${token}`, 'x-veritly-project-id': project }) },
         timeout: 5000,
         maxRedirects: 0,
-        maxBodyLength: 16 * 1024,
+        maxBodyLength: route === 'workflow_agent' ? 32 * 1024 : 16 * 1024,
         maxContentLength: 32 * 1024,
         responseType: 'text',
         transformResponse: [(value: unknown) => value],

@@ -1,6 +1,7 @@
 import { createPiece, PieceAuth } from '@activepieces/pieces-framework';
 import { PieceCategory } from '@activepieces/shared';
 import { downloadDocument } from './lib/actions/download-document';
+import { summary } from './lib/actions/write-summary';
 import { newRowAdded } from './lib/triggers/new-row-added';
 import { rowChanged } from './lib/triggers/row-changed';
 
@@ -12,6 +13,6 @@ export const veritlyOffice = createPiece({
   authors: ['mixinDennisBarzanoffMixin'],
   categories: [PieceCategory.PRODUCTIVITY],
   auth: PieceAuth.None(),
-  actions: [downloadDocument],
+  actions: [summary, downloadDocument],
   triggers: [newRowAdded, rowChanged],
 });

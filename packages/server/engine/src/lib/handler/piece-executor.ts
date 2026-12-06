@@ -58,7 +58,7 @@ const executeAction: ActionHandler<PieceAction> = async ({ action, executionStat
             executionState,
         })
 
-        stepOutput.input = censoredInput
+        stepOutput.input = pieceAction.redact ? {} : censoredInput
 
         const { processedInput, errors } = await propsProcessor.applyProcessorsAndValidators(resolvedInput, pieceAction.props, piece.auth, pieceAction.requireAuth, action.settings.propertySettings)
         if (Object.keys(errors).length > 0) {

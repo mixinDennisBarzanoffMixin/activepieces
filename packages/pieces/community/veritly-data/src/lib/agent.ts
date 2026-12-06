@@ -1,0 +1,38 @@
+import { createAction, Property } from '@activepieces/pieces-framework'
+import { decodeRouteResponse } from '@veritly/contracts/client'
+import type { WorkflowAgentCommand } from '@veritly/contracts'
+
+export const agent = createAction({
+    name: 'ai_agent',
+    displayName: 'AI Agent',
+    description: 'Analyse a query with the flow owner’s in-app AI, permissions and workspace credits.',
+    redact: true,
+    props: {
+        query: Property.ShortText({ displayName: 'Query Receipt', required: true }),
+        prompt: Property.LongText({ displayName: 'Task', required: true }),
+    },
+    async run(ctx) {
+        const call = async (command: WorkflowAgentCommand) => {
+            const ctrl = new AbortController()
+            const timer = setTimeout(() => ctrl.abort(), 5000)
+            const res = await fetch(new URL('v1/veritly/worker/agents', ctx.server.apiUrl.endsWith('/') ? ctx.server.apiUrl : `${ctx.server.apiUrl}/`), {
+                method: 'POST', redirect: 'error', signal: ctrl.signal,
+                headers: { authorization: `Bearer ${ctx.server.token}`, 'content-type': 'application/json' },
+                body: JSON.stringify({ step: ctx.step.name, slot: ctx.run.operationId, command }),
+            }).finally(() => clearTimeout(timer))
+            if (!res.ok) throw new Error('AI could not finish. Check the owner’s access, workspace credits and linked chat, then retry.')
+            return decodeRouteResponse('server', 'workflow_agent', res.status, await res.text())
+        }
+        const task = await call({ action: 'start', query: ctx.propsValue.query, prompt: ctx.propsValue.prompt })
+        const end = Date.now() + 300_000
+        const wait = async (): Promise<typeof task> => {
+            const state = await call({ action: 'read', id: task.id })
+            if (state.state === 'succeeded') return state
+            if (state.state === 'failed' || state.state === 'cancelled') throw new Error('AI could not finish. Open its chat to review the error, then retry.')
+            if (Date.now() >= end) throw new Error('AI is still working. Open its chat to review progress before retrying.')
+            await new Promise((resolve) => setTimeout(resolve, 1000))
+            return wait()
+        }
+        return task.state === 'succeeded' ? task : wait()
+    },
+})

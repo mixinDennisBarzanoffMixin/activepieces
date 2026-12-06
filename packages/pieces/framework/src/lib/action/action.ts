@@ -48,6 +48,7 @@ type CreateActionParams<PieceAuth extends PieceAuthProperty | PieceAuthProperty[
   aiMetadata?: AiMetadata
   effect?: EffectPolicy
   reconcile?: ReconcileRunner<ExtractPieceAuthPropertyTypeForMethods<PieceAuth>, ActionProps>
+  redact?: boolean
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -65,6 +66,7 @@ export class IAction<PieceAuth extends PieceAuthProperty | PieceAuthProperty[] |
     public readonly aiMetadata?: AiMetadata,
     public readonly effect?: EffectPolicy,
     public readonly reconcile?: ReconcileRunner<ExtractPieceAuthPropertyTypeForMethods<PieceAuth>, ActionProps>,
+    public readonly redact?: boolean,
   ) { }
 }
 
@@ -104,5 +106,6 @@ export const createAction = <
     params.aiMetadata,
     params.effect,
     params.reconcile,
+    params.redact,
   )
 }
