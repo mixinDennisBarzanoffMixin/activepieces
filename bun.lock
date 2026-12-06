@@ -7351,7 +7351,7 @@
     },
     "packages/pieces/community/veritly-data": {
       "name": "@activepieces/piece-veritly-data",
-      "version": "0.1.4",
+      "version": "0.1.6",
       "dependencies": {
         "@activepieces/pieces-common": "workspace:*",
         "@activepieces/pieces-framework": "workspace:*",

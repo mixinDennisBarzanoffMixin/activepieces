@@ -49,6 +49,7 @@ import {
 } from '../veritly/office/office-inbox-entity'
 import { DatabaseType } from './database-type'
 import { BindingEntity } from '../veritly/binding-entity'
+import { DeliveryEntity, EventEntity, HookEntity } from '../veritly/ingress/entity'
 import { createPGliteDataSource } from './pglite-connection'
 import { createPostgresDataSource } from './postgres-connection'
 
@@ -57,6 +58,9 @@ const databaseType = system.get(AppSystemProp.DB_TYPE)
 function getEntities(): EntitySchema<unknown>[] {
     return [
         BindingEntity,
+        DeliveryEntity,
+        EventEntity,
+        HookEntity,
         TriggerEventEntity,
         AppEventRoutingEntity,
         FileEntity,

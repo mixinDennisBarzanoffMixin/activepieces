@@ -11,6 +11,8 @@ import { Button } from '@/components/ui/button';
 import { flowRunsApi } from '@/features/flow-runs';
 import { flowsApi } from '@/features/flows';
 
+import { VeritlyHook } from './veritly-hook';
+
 function useWatch(selected: string | undefined) {
   const [version, setRun] = useBuilderStateContext((state) => [
     state.flowVersion,
@@ -93,6 +95,7 @@ export function VeritlyRuns(props: { editable: boolean }) {
   const state = useRuns(props.editable);
   return (
     <div className="relative z-40 flex h-9 shrink-0 items-center gap-3 border-b bg-background px-3 text-xs">
+      <VeritlyHook editable={props.editable} />
       <label htmlFor="veritly-run">Runs</label>
       <select
         id="veritly-run"

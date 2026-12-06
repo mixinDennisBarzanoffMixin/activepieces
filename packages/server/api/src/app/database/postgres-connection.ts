@@ -8,8 +8,10 @@ import { Community1794500000000 } from './migration/postgres/1794500000000-Commu
 import { AddVeritlyOfficeInbox1795000000000 } from './migration/postgres/1795000000000-AddVeritlyOfficeInbox'
 import { Membership1796000000000 } from './migration/postgres/1796000000000-Membership'
 import { Bindings1797000000000 } from './migration/postgres/1797000000000-Bindings'
+import { Ingress1798000000000 } from './migration/postgres/1798000000000-Ingress'
+import { IngressRetention1799000000000 } from './migration/postgres/1799000000000-IngressRetention'
 
-export const getMigrations = () => [Community1794500000000, AddVeritlyOfficeInbox1795000000000, Membership1796000000000, Bindings1797000000000]
+export const getMigrations = () => [Community1794500000000, AddVeritlyOfficeInbox1795000000000, Membership1796000000000, Bindings1797000000000, Ingress1798000000000, IngressRetention1799000000000]
 
 export const createPostgresDataSource = (): DataSource => {
     const config = {

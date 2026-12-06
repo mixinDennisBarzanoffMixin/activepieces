@@ -9,7 +9,7 @@ import {
   removeDestination,
   unhook,
 } from '../veritly-office.service';
-import { postgresReturningRows } from './postgres-returning';
+import { returning as postgresReturningRows } from '../postgres';
 
 const BATCH = 8;
 const LEASE_MS = 30_000;

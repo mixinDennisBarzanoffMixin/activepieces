@@ -3,6 +3,7 @@ import { PieceCategory } from '@activepieces/shared';
 import { query } from './lib/query';
 import { agent } from './lib/agent';
 import { threshold } from './lib/threshold';
+import { webhook } from './lib/webhook';
 import {
   getJob,
   listDatasets,
@@ -18,5 +19,5 @@ export const veritlyData = createPiece({
   categories: [PieceCategory.PRODUCTIVITY],
   auth: PieceAuth.None(),
   actions: [query, agent, etls, listDatasets, getJob],
-  triggers: [threshold],
+  triggers: [threshold, webhook],
 });

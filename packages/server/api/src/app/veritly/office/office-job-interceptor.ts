@@ -4,7 +4,7 @@ import {
   JobInterceptor,
   JobOutcome,
 } from '../../workers/job-queue/job-interceptor';
-import { postgresReturningRows } from './postgres-returning';
+import { returning as postgresReturningRows } from '../postgres';
 
 const LEASE_MS = 3 * 60_000;
 
