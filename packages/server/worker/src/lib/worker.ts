@@ -11,11 +11,11 @@ import {
     JobData,
     tryCatch,
     WebsocketServerEvent,
+    WorkerJobType,
     WorkerMachineHealthcheckRequest,
     WorkerProps,
     WorkerSettingsResponse,
     WorkerToApiContract,
-    WorkerJobType,
 } from '@activepieces/shared'
 import { trace } from '@opentelemetry/api'
 import { nanoid } from 'nanoid'

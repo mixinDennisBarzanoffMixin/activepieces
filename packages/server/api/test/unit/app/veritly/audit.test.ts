@@ -1,0 +1,62 @@
+import pino from 'pino'
+import { afterAll, beforeAll, expect, it } from 'vitest'
+import { createPGliteDataSource } from '../../../../src/app/database/pglite-connection'
+import { AuditDelivery1801000000000 } from '../../../../src/app/database/migration/postgres/1801000000000-AuditDelivery'
+import { Delivery } from '../../../../src/app/veritly/audit'
+
+const db = createPGliteDataSource().setOptions({ synchronize: false, entities: [], migrations: [] })
+const state = { fail: true, sent: [] as string[] }
+const delivery = new Delivery({ db: () => db, send: async (_flow, payload) => {
+    state.sent.push(payload.run)
+    if (state.fail) throw new Error('Bridge unavailable')
+} })
+
+beforeAll(async () => {
+    await db.initialize()
+    for (const sql of `CREATE TABLE flow(id varchar PRIMARY KEY, metadata jsonb);
+        CREATE TABLE veritly_flow_binding("flowId" varchar PRIMARY KEY REFERENCES flow(id));
+        CREATE TABLE flow_version(id varchar PRIMARY KEY,"flowId" varchar,"displayName" text,state text,created timestamptz,updated timestamptz);
+        CREATE TABLE flow_run(id varchar PRIMARY KEY,"flowId" varchar,status text,updated timestamptz);
+        CREATE TABLE waitpoint("flowRunId" varchar,type text)`.split(';')) await db.query(sql)
+    await new AuditDelivery1801000000000().up(db.createQueryRunner())
+    await db.query(`INSERT INTO flow VALUES('flow','{"veritly":{"path":"flows/Test.auto"}}')`)
+    await db.query(`INSERT INTO veritly_flow_binding VALUES('flow')`)
+}, 5000)
+
+afterAll(async () => {
+    await delivery.close()
+    if (db.isInitialized) {
+        await new AuditDelivery1801000000000().down(db.createQueryRunner())
+        await db.destroy()
+    }
+})
+
+it('commits audit work with the edit, retries bridge failure and fences concurrent delivery', async () => {
+    await expect(db.transaction(async (tx) => {
+        await tx.query(`INSERT INTO flow_version VALUES('discard','flow','Discard','LOCKED',now(),now())`)
+        throw new Error('Rollback')
+    })).rejects.toThrow('Rollback')
+    expect(await db.query('SELECT count(*)::int count FROM veritly_audit_delivery')).toEqual([{ count: 0 }])
+    await db.query(`INSERT INTO flow_version VALUES('version','flow','Test','DRAFT',now(),now())`)
+    await db.query(`UPDATE flow_version SET state='LOCKED'`)
+    expect(await db.query(`SELECT payload->>'state' state,payload#>>'{version,revision}' revision FROM veritly_audit_delivery`)).toEqual([{ state: 'saved', revision: '1' }])
+    delivery.start(pino({ enabled: false }))
+    await delivery.close()
+    expect(await db.query('SELECT attempts,delivered FROM veritly_audit_delivery')).toEqual([{ attempts: 1, delivered: null }])
+    state.fail = false
+    await db.query('UPDATE veritly_audit_delivery SET available=now()')
+    delivery.start(pino({ enabled: false }))
+    delivery.start(pino({ enabled: false }))
+    await delivery.close()
+    expect(await db.query('SELECT count(*)::int count FROM veritly_audit_delivery WHERE delivered IS NOT NULL')).toEqual([{ count: 1 }])
+    expect(state.sent).toEqual(['version', 'version'])
+}, 5000)
+
+it('captures person waits and restore provenance but excludes delay waits', async () => {
+    for (const sql of `INSERT INTO flow_run VALUES('delay','flow','RUNNING',now()),('person','flow','RUNNING',now());
+        INSERT INTO waitpoint VALUES('delay','DELAY'),('person','WEBHOOK');
+        UPDATE flow_run SET status='PAUSED';
+        UPDATE flow SET metadata=jsonb_set(metadata,'{veritly,history}','{"version":"source"}')`.split(';')) await db.query(sql)
+    expect(await db.query(`SELECT payload->>'run' run,payload->>'state' state FROM veritly_audit_delivery WHERE payload->>'state' IN ('waiting','restored') ORDER BY id`))
+        .toEqual([{ run: 'person', state: 'waiting' }, { run: 'version', state: 'restored' }])
+}, 5000)

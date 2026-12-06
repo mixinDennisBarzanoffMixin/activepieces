@@ -622,3 +622,6 @@
     flex-wrap: wrap;
   }
 }
+.flow-question { display: flex; flex-direction: column; gap: 8px; padding: 16px; margin-top: 12px; border: 1px solid var(--border); border-radius: 6px; }
+.flow-question textarea { color: inherit; background: transparent; padding: 8px; border: 1px solid var(--border); border-radius: 4px; }
+.flow-question .flow-actions { justify-content: flex-end; }

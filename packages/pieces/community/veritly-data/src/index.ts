@@ -2,6 +2,7 @@ import { createPiece, PieceAuth } from '@activepieces/pieces-framework';
 import { PieceCategory } from '@activepieces/shared';
 import { query } from './lib/query';
 import { agent } from './lib/agent';
+import { question } from './lib/question';
 import { threshold } from './lib/threshold';
 import { webhook } from './lib/webhook';
 import {
@@ -18,6 +19,6 @@ export const veritlyData = createPiece({
   authors: ['mixinDennisBarzanoffMixin'],
   categories: [PieceCategory.PRODUCTIVITY],
   auth: PieceAuth.None(),
-  actions: [query, agent, etls, listDatasets, getJob],
+  actions: [query, agent, question, etls, listDatasets, getJob],
   triggers: [threshold, webhook],
 });

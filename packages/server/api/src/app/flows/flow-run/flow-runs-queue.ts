@@ -4,7 +4,6 @@ import { BullMQOtel } from 'bullmq-otel'
 import { FastifyBaseLogger } from 'fastify'
 import { EntityManager } from 'typeorm'
 import { databaseConnection } from '../../database/database-connection'
-import { binding } from '../../veritly/binding'
 import { distributedLock, distributedStore, redisConnections } from '../../database/redis-connections'
 import { domainHelper } from '../../helper/domain-helper'
 import { exceptionHandler } from '../../helper/exception-handler'
@@ -65,8 +64,6 @@ export const runsMetadataQueue = (log: FastifyBaseLogger) => ({
                                 return
                             }
 
-                            // Keep metadata queued until notification delivery succeeds.
-                            await binding(log).notice(savedFlowRun)
                             const parentRunId = savedFlowRun.parentRunId
                             const shouldMarkParentAsFailed = savedFlowRun.failParentOnFailure && !isNil(parentRunId) && ![FlowRunStatus.SUCCEEDED, FlowRunStatus.RUNNING, FlowRunStatus.PAUSED, FlowRunStatus.QUEUED].includes(savedFlowRun.status)
                             if (shouldMarkParentAsFailed) {

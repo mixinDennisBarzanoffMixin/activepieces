@@ -2,7 +2,10 @@ import { AuthenticationResponse, FlowOperationRequest, FlowOperationType, FlowVe
 import { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
 import { StatusCodes } from 'http-status-codes'
 import { z } from 'zod'
+import { distributedLock } from '../database/redis-connections'
+import { flowRepo } from '../flows/flow/flow.repo'
 import { flowService } from '../flows/flow/flow.service'
+import { flowVersionService } from '../flows/flow-version/flow-version.service'
 import { denied } from './authority'
 import { binding } from './binding'
 import {
@@ -21,6 +24,27 @@ async function listing(input: { project: string, log: Parameters<typeof flowServ
 }
 
 export const veritlyAutomationController: FastifyPluginAsyncZod = async (app) => {
+    app.post('/automations/:flowId/versions/:version/name', {
+        schema: {
+            params: z.object({ flowId: z.string().min(1), version: z.string().min(1) }),
+            body: z.object({ name: z.string().trim().min(1).max(120).refine((value) => !/[\x00-\x1f\x7f]/.test(value)) }).strict(),
+        },
+    }, async (request, reply) => {
+        const session = await writer({ request, reply })
+        if (!session.ok) return reply.send(session.body)
+        const ctx = await getVeritlyContext({ log: request.log, user: session.user, veritlyProjectId: session.user.projectId })
+        return distributedLock(request.log).runExclusive({ key: `flow-edit-${request.params.flowId}`, timeoutInSeconds: 5, fn: async () => {
+            const flow = await flowService(request.log).getOneOrThrow({ id: request.params.flowId, projectId: ctx.project.id })
+            if (flow.ownerId !== ctx.user.id) return denied()
+            const version = await flowVersionService(request.log).getOneOrThrow(request.params.version)
+            if (version.flowId !== flow.id || version.state !== FlowVersionState.LOCKED) return denied()
+            const meta = z.object({ names: z.record(z.string(), z.string()).optional() }).passthrough().parse(flow.metadata?.veritly)
+            await flowRepo().update({ id: flow.id, projectId: ctx.project.id }, { metadata: {
+                ...flow.metadata, veritly: { ...meta, names: { ...meta.names, [version.id]: request.body.name } },
+            } })
+            return { ok: true }
+        } })
+    })
     app.get('/session', {
         schema: {
             response: {

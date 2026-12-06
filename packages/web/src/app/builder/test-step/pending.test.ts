@@ -20,7 +20,9 @@ describe('pending step tests', () => {
       { step: 'next', run: 'other' },
     ]);
     pendingTests.write('first', 'code');
-    expect(pendingTests.read('first')).toEqual([{ step: 'next', run: 'other' }]);
+    expect(pendingTests.read('first')).toEqual([
+      { step: 'next', run: 'other' },
+    ]);
     expect(pendingTests.read('second')).toEqual([
       { step: 'code', run: 'isolated' },
     ]);

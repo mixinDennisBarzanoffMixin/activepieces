@@ -14,11 +14,8 @@ import { sampleDataService } from '../step-run/sample-data.service'
 
 
 export const flowSideEffects = (log: FastifyBaseLogger) => ({
-    async postSave(flow: PopulatedFlow): Promise<void> {
-        await history(log).saved(flow)
-    },
     async postRestore(input: { flow: PopulatedFlow, source: string }): Promise<void> {
-        await history(log).restored(input)
+        await history().restored(input)
     },
     async preUpdateStatus({
         newStatus,

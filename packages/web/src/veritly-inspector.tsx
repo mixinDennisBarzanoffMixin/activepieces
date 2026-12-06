@@ -585,6 +585,21 @@ function Native(props: NativeProps) {
           )}
         </>
       )}
+      {kind === 'ask_person' && (
+        <label className="flow-field">
+          Question
+          <textarea
+            rows={5}
+            maxLength={4000}
+            value={typeof input.question === 'string' ? input.question : ''}
+            onChange={(event) => update('question', event.target.value)}
+          />
+          <span>
+            The runner answers in the run timeline. The answer is available to
+            later steps.
+          </span>
+        </label>
+      )}
       {kind === 'ai_agent' && (
         <>
           {receipt('query', 'Model query', 'query_model')}

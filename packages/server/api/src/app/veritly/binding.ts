@@ -1,16 +1,14 @@
 import { createHash } from 'node:crypto'
 import { safeHttp } from '@activepieces/server-utils'
-import { FlowRunStatus, PauseType } from '@activepieces/shared'
-import type { FlowRun } from '@activepieces/shared'
-import { WorkflowActivityCommand, WorkflowAgentCommand, WorkflowOperation, WorkflowQuery, WorkflowSheet } from '@veritly/contracts'
+import { FlowNotice, WorkflowActivityCommand, WorkflowAgentCommand, WorkflowOperation, WorkflowQuery, WorkflowSheet } from '@veritly/contracts'
 import { decodeRouteResponse, routes } from '@veritly/contracts/client'
 import { FastifyBaseLogger } from 'fastify'
 import { z } from 'zod'
 import { repoFactory } from '../core/db/repo-factory'
 import { distributedLock } from '../database/redis-connections'
+import { flowRepo } from '../flows/flow/flow.repo'
 import { flowService } from '../flows/flow/flow.service'
 import { flowRunRepo } from '../flows/flow-run/flow-run-service'
-import { waitpointService } from '../flows/flow-run/waitpoint/waitpoint-service'
 import { encryptUtils } from '../helper/encryption'
 import { projectRepo } from '../project/project-repo'
 import { denied } from './authority'
@@ -22,32 +20,12 @@ const repo = repoFactory(BindingEntity)
 const schema = z.object({ veritly: z.object({ projectId: z.string() }) })
 
 export const binding = (log: FastifyBaseLogger) => ({
-    async version(flow: string, project: string, version: string, state: 'saved' | 'restored') {
+    async deliver(flow: string, payload: Omit<FlowNotice, 'credential'>) {
         const row = await repo().findOneBy({ flowId: flow })
         if (!row) return
-        const current = await flowService(log).getOneOrThrow({ id: flow, projectId: project })
-        const mapped = schema.parse((await projectRepo().findOneByOrFail({ id: project })).metadata).veritly.projectId
-        const path = target(current.metadata)
-        await call('flow_notification', mapped, undefined, {
-            flow, run: version, path, state,
-            credential: await encryptUtils.decryptString(row.credential), updated: Date.now(),
-        })
-    },
-    async notice(run: FlowRun) {
-        const row = await repo().findOneBy({ flowId: run.flowId })
-        if (!row) return
-        const flow = await flowService(log).getOneOrThrow({ id: run.flowId, projectId: run.projectId })
-        const project = schema.parse((await projectRepo().findOneByOrFail({ id: run.projectId })).metadata).veritly.projectId
-        const path = target(flow.metadata)
-        const failed = [FlowRunStatus.FAILED, FlowRunStatus.QUOTA_EXCEEDED, FlowRunStatus.INTERNAL_ERROR, FlowRunStatus.MEMORY_LIMIT_EXCEEDED, FlowRunStatus.TIMEOUT, FlowRunStatus.LOG_SIZE_EXCEEDED].includes(run.status)
-        const waiting = run.status === FlowRunStatus.PAUSED && (await waitpointService(log).getByFlowRunId(run.id))?.type === PauseType.WEBHOOK
-        if (!failed && !waiting && ![FlowRunStatus.SUCCEEDED, FlowRunStatus.RUNNING, FlowRunStatus.CANCELED].includes(run.status)) return
-        await call('flow_notification', project, undefined, {
-            flow: run.flowId, run: run.id, path,
-            credential: await encryptUtils.decryptString(row.credential),
-            state: failed ? 'failed' : waiting ? 'waiting' : run.status === FlowRunStatus.SUCCEEDED ? 'succeeded' : run.status === FlowRunStatus.CANCELED ? 'cancelled' : 'running',
-            updated: Date.parse(run.updated),
-        })
+        const current = await flowRepo().findOneByOrFail({ id: flow })
+        const project = schema.parse((await projectRepo().findOneByOrFail({ id: current.projectId })).metadata).veritly.projectId
+        await call('flow_notification', project, undefined, { ...payload, credential: await encryptUtils.decryptString(row.credential) })
     },
     async threshold(input: { flow: string, project: string, version: string, testing: boolean, run: string, step: string, claim: string, query: WorkflowQuery, above: boolean, value: number }) {
         const token = await binding(log).permit({ ...input, operation: 'read' })
@@ -116,11 +94,6 @@ function scope(input: { step: string, slot: string }) {
     // Parallel loop iterations have separate grants; replacing one claim cannot
     // invalidate a sibling iteration's already admitted operation.
     return createHash('sha256').update(JSON.stringify([input.step, input.slot])).digest('hex')
-}
-
-function target(metadata: unknown) {
-    const path = z.object({ veritly: z.object({ path: z.string().min(1).endsWith('.auto') }) }).parse(metadata).veritly.path
-    return `/${path.replace(/^\/+/, '')}`
 }
 
 async function call(route: 'flow_notification' | 'workflow_binding' | 'workflow_permit' | 'workflow_revoke' | 'workflow_activity' | 'workflow_agent' | 'workflow_sheet' | 'workflow_threshold', project: string, token: string | undefined, body: unknown, flow = '') {

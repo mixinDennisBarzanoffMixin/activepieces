@@ -46,7 +46,8 @@ function identity(step: FlowAction | FlowTrigger) {
     if (
       step.type === FlowActionType.PIECE &&
       (step.settings.actionName === 'query_model' ||
-        step.settings.actionName === 'ai_agent')
+        step.settings.actionName === 'ai_agent' ||
+        step.settings.actionName === 'ask_person')
     )
       return step.settings.actionName;
     if (
@@ -103,6 +104,8 @@ function summary(step: FlowAction | FlowTrigger) {
       return typeof input.prompt === 'string' && input.prompt
         ? input.prompt.split('\n')[0]
         : 'Analyse data and draft actions';
+    case 'ask_person':
+      return 'Wait for the runner’s answer';
     case 'sheet':
       return input.sheet
         ? `${input.sheet} · ${input.cell}`
@@ -274,6 +277,8 @@ function Add(props: { parent: string; branch?: number; loop?: boolean }) {
             mode: 'replace',
             revision: null,
           }
+        : kind === 'ask_person'
+        ? { question: '' }
         : { model: '', revision: 1, measures: [], dimensions: [] };
     const request: UpdateActionRequest = {
       name,
@@ -282,6 +287,8 @@ function Add(props: { parent: string; branch?: number; loop?: boolean }) {
           ? 'Write to Sheet'
           : kind === 'ai_agent'
           ? 'AI agent'
+          : kind === 'ask_person'
+          ? 'Ask a person'
           : 'Model query',
       type: FlowActionType.PIECE,
       valid: false,
@@ -312,18 +319,21 @@ function Add(props: { parent: string; branch?: number; loop?: boolean }) {
       </button>
       {open && (
         <div className="flow-menu">
-          {['query_model', 'ai_agent', 'sheet', 'branch'].map((kind) => (
-            <button key={kind} onClick={() => void add(kind)}>
-              {
+          {['query_model', 'ai_agent', 'ask_person', 'sheet', 'branch'].map(
+            (kind) => (
+              <button key={kind} onClick={() => void add(kind)}>
                 {
-                  query_model: 'Model query',
-                  ai_agent: 'AI agent',
-                  sheet: 'Write to Sheet',
-                  branch: 'Branch',
-                }[kind]
-              }
-            </button>
-          ))}
+                  {
+                    query_model: 'Model query',
+                    ai_agent: 'AI agent',
+                    ask_person: 'Ask a person',
+                    sheet: 'Write to Sheet',
+                    branch: 'Branch',
+                  }[kind]
+                }
+              </button>
+            ),
+          )}
           <PieceSelector
             id={`connector-${props.parent}-${props.branch}`}
             operation={operation}

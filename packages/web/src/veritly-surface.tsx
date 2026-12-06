@@ -38,6 +38,7 @@ import { flowsApi, flowHooks } from '@/features/flows';
 
 import { VeritlyGraph } from './veritly-graph';
 import { VeritlyInspector } from './veritly-inspector';
+import { VeritlyQuestion } from './veritly-question';
 import { ActivepiecesSave } from './veritly-save';
 import { VeritlyTools } from './veritly-tools';
 
@@ -124,6 +125,7 @@ function Timeline(props: {
   active: boolean;
   editable: boolean;
   retry: () => void;
+  cancel: () => void;
   busy: boolean;
 }) {
   const version = useBuilderStateContext((state) => state.flowVersion);
@@ -197,6 +199,15 @@ function Timeline(props: {
                 </div>
               )}
               <Receipt output={output?.output} project={props.project} />
+              <VeritlyQuestion
+                run={props.run.id}
+                step={step.name}
+                status={props.run.status}
+                editable={props.editable}
+                active={props.active}
+                cancel={props.cancel}
+                busy={props.busy}
+              />
               <VeritlyTools
                 project={props.project}
                 output={output?.output}
@@ -596,8 +607,9 @@ export function VeritlySurface(props: {
                 project={props.project}
                 run={run}
                 active={props.active}
-                editable={props.editable && isFailedState(run.status)}
+                editable={props.editable}
                 retry={() => action.mutate('retry')}
+                cancel={() => action.mutate('cancel')}
                 busy={action.isPending}
               />
             ) : (

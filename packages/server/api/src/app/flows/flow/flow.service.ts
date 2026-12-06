@@ -461,9 +461,6 @@ export const flowService = (log: FastifyBaseLogger) => ({
                 await flowVersionService(log).applyOperation({ userId, projectId, platformId, flowVersion: restored.version, userOperation: { type: FlowOperationType.LOCK_FLOW, request: {} } })
                 await flowSideEffects(log).postRestore({ flow: restored, source: operation.request.versionId })
             }
-            if (operation.type === FlowOperationType.LOCK_FLOW || operation.type === FlowOperationType.LOCK_AND_PUBLISH) {
-                await flowSideEffects(log).postSave(await this.getOnePopulatedOrThrow({ id, projectId }))
-            }
             return this.getOnePopulatedOrThrow({
                 id,
                 projectId,

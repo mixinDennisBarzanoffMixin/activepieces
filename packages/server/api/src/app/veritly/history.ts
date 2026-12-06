@@ -1,8 +1,6 @@
 import { PopulatedFlow } from '@activepieces/shared'
-import { FastifyBaseLogger } from 'fastify'
 import { z } from 'zod'
 import { flowRepo } from '../flows/flow/flow.repo'
-import { binding } from './binding'
 
 const schema = z
     .object({
@@ -13,11 +11,7 @@ const schema = z
     })
     .passthrough()
 
-export const history = (log: FastifyBaseLogger) => ({
-    async saved(flow: PopulatedFlow) {
-        if (!schema.safeParse(flow.metadata?.veritly).success) return
-        await binding(log).version(flow.id, flow.projectId, flow.version.id, 'saved')
-    },
+export const history = () => ({
     async restored(input: { flow: PopulatedFlow, source: string }) {
         const parsed = schema.safeParse(input.flow.metadata?.veritly)
         if (!parsed.success) return
@@ -36,6 +30,5 @@ export const history = (log: FastifyBaseLogger) => ({
                 },
             },
         )
-        await binding(log).version(input.flow.id, input.flow.projectId, input.flow.version.id, 'restored')
     },
 })

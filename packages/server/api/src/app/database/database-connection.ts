@@ -41,6 +41,9 @@ import { TriggerSourceEntity } from '../trigger/trigger-source/trigger-source-en
 import { UserBadgeEntity } from '../user/badges/badge-entity'
 import { UserEntity } from '../user/user-entity'
 import { VariableEntity } from '../variable/variable.entity'
+import { AuditEntity } from '../veritly/audit-entity'
+import { BindingEntity } from '../veritly/binding-entity'
+import { DeliveryEntity, EventEntity, HookEntity } from '../veritly/ingress/entity'
 import {
     OfficeEffectEntity,
     OfficeInboxEntity,
@@ -48,8 +51,6 @@ import {
     OfficeRegistrationEntity,
 } from '../veritly/office/office-inbox-entity'
 import { DatabaseType } from './database-type'
-import { BindingEntity } from '../veritly/binding-entity'
-import { DeliveryEntity, EventEntity, HookEntity } from '../veritly/ingress/entity'
 import { createPGliteDataSource } from './pglite-connection'
 import { createPostgresDataSource } from './postgres-connection'
 
@@ -58,6 +59,7 @@ const databaseType = system.get(AppSystemProp.DB_TYPE)
 function getEntities(): EntitySchema<unknown>[] {
     return [
         BindingEntity,
+        AuditEntity,
         DeliveryEntity,
         EventEntity,
         HookEntity,
