@@ -12,7 +12,6 @@ import { denied } from './authority'
 import { BindingEntity } from './binding-entity'
 import { authority, edge } from './veritly-edge'
 import { HeaderRequest, headers } from './veritly-header'
-import { machineToken } from './veritly-machine-auth'
 
 const repo = repoFactory(BindingEntity)
 const schema = z.object({ veritly: z.object({ projectId: z.string() }) })
@@ -35,8 +34,7 @@ export const binding = (log: FastifyBaseLogger) => ({
         const row = await repo().findOneBy({ flowId: input.flow })
         if (!row) return denied()
         const mapped = schema.parse((await projectRepo().findOneByOrFail({ id: input.project })).metadata).veritly.projectId
-        const token = await machineToken({ log, project: input.project })
-        const res = await call('workflow_permit', mapped, token, {
+        const res = await call('workflow_permit', mapped, undefined, {
             flow: input.flow,
             run: input.run,
             step: input.step,
@@ -54,12 +52,12 @@ export const binding = (log: FastifyBaseLogger) => ({
     },
 })
 
-async function call(route: 'workflow_binding' | 'workflow_permit' | 'workflow_revoke', project: string, token: string, body: unknown, flow = '') {
+async function call(route: 'workflow_binding' | 'workflow_permit' | 'workflow_revoke', project: string, token: string | undefined, body: unknown, flow = '') {
     const res = await safeHttp.axios.request({
         url: new URL(routes[route].path.replace('{project}', encodeURIComponent(project)).replace('{flow}', encodeURIComponent(flow)), edge()).toString(),
         method: route === 'workflow_revoke' ? 'DELETE' : 'POST',
         data: body,
-        headers: { host: authority(), authorization: `Bearer ${token}`, 'x-veritly-project-id': project },
+        headers: { host: authority(), ...(token === undefined ? {} : { authorization: `Bearer ${token}` }), 'x-veritly-project-id': project },
         timeout: 5000,
         maxRedirects: 0,
         maxBodyLength: 16 * 1024,
