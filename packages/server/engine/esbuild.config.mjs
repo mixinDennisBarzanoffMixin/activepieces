@@ -18,6 +18,8 @@ let lastBuildAt = null
 let lastErrorCount = 0
 
 fs.rmSync(outdir, { recursive: true, force: true })
+// Preserve the checkout's default ACL when a development Pod creates this directory.
+fs.mkdirSync(outdir, { recursive: true, mode: 0o775 })
 
 const buildOptions = {
     entryPoints: [path.resolve(__dirname, 'src/main.ts')],
