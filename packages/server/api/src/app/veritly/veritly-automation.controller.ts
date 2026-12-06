@@ -1,4 +1,4 @@
-import { AuthenticationResponse, FlowOperationRequest, FlowOperationType, FlowVersionState } from '@activepieces/shared'
+import { AuthenticationResponse, FlowOperationRequest, FlowOperationType, FlowVersionState, PopulatedFlow } from '@activepieces/shared'
 import { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
 import { StatusCodes } from 'http-status-codes'
 import { z } from 'zod'
@@ -16,6 +16,11 @@ import { writer } from './veritly-writer'
 const ErrorResponse = z.object({ error: z.string() })
 const Automation = z.object({ path: z.string(), flowId: z.string(), displayName: z.string() })
 const Automations = z.object({ automations: z.array(Automation) })
+async function listing(input: { project: string, log: Parameters<typeof flowService>[0], cursor?: string }): Promise<PopulatedFlow[]> {
+    const page = await flowService(input.log).list({ projectIds: [input.project], versionState: FlowVersionState.DRAFT, includeTriggerSource: false, limit: 100, cursor: input.cursor })
+    return [...page.data, ...(page.next ? await listing({ ...input, cursor: page.next }) : [])]
+}
+
 export const veritlyAutomationController: FastifyPluginAsyncZod = async (app) => {
     app.get('/session', {
         schema: {
@@ -52,12 +57,8 @@ export const veritlyAutomationController: FastifyPluginAsyncZod = async (app) =>
             user: session.user,
             veritlyProjectId,
         })
-        const page = await flowService(request.log).list({
-            projectIds: [project.id],
-            versionState: FlowVersionState.DRAFT,
-            includeTriggerSource: false,
-        })
-        const automations = page.data
+        const flows = await listing({ project: project.id, log: request.log })
+        const automations = flows
             .map((flow) => {
                 const path = flowPath(flow, veritlyProjectId)
                 if (!path) return
@@ -102,12 +103,8 @@ export const veritlyAutomationController: FastifyPluginAsyncZod = async (app) =>
             veritlyProjectId,
         })
         const project = ctx.project
-        const page = await flowService(request.log).list({
-            projectIds: [project.id],
-            versionState: FlowVersionState.DRAFT,
-            includeTriggerSource: false,
-        })
-        const existing = page.data.find((item) => flowPath(item, veritlyProjectId) === request.body.path)
+        const flows = await listing({ project: project.id, log: request.log })
+        const existing = flows.find((item) => flowPath(item, veritlyProjectId) === request.body.path)
         if (existing && existing.ownerId !== ctx.user.id) return denied()
         const externalId = flowExternalId(veritlyProjectId, request.body.path)
         const flow = existing ? existing : await flowService(request.log).create({
