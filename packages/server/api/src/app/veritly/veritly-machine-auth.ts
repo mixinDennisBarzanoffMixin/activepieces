@@ -10,6 +10,7 @@ const Token = z.object({
     access_token: z.string().min(1).max(16 * 1024),
     expires_in: z.number().int().positive().max(86_400),
     token_type: z.string().min(1).max(32),
+    scope: z.string().min(1).max(4096),
 }).strict()
 const cache = new Map<string, Cached>()
 
@@ -37,7 +38,8 @@ export async function machineToken(params: TokenParams) {
         throw new WorkosAuthError('WorkOS machine token exchange is unavailable', 503)
     }
     const token = Token.safeParse(res.data)
-    if (!token.success || token.data.token_type.toLowerCase() !== 'bearer') {
+    if (!token.success || token.data.token_type.toLowerCase() !== 'bearer'
+        || !SCOPE.split(' ').every((scope) => token.data.scope.split(' ').includes(scope))) {
         throw new WorkosAuthError('WorkOS machine token response is invalid', 503)
     }
     const access = await projectAccess({ token: token.data.access_token, project: scope.project })
