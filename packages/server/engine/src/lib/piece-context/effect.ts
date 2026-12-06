@@ -71,7 +71,7 @@ function canonical(input: unknown): string {
     }
     if (Array.isArray(input)) return `[${input.map(canonical).join(',')}]`
     if (!record(input)) throw new EngineGenericError('EffectInputError', 'Effect input is not canonical JSON')
-    const entries = Object.keys(input).sort().map((key) => `${JSON.stringify(key)}:${canonical(input[key])}`)
+    const entries = Object.keys(input).filter((key) => input[key] !== undefined).sort().map((key) => `${JSON.stringify(key)}:${canonical(input[key])}`)
     return `{${entries.join(',')}}`
 }
 
