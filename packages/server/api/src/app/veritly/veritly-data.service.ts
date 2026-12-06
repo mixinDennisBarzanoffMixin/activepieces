@@ -1,19 +1,19 @@
 import { randomUUID } from 'node:crypto'
+import { safeHttp } from '@activepieces/server-utils'
 import type { PageQuery } from '@veritly/contracts'
 import {
     dataRoutes,
     decodeDataRouteError,
     decodeRouteResponse,
-    type RouteResult,
 } from '@veritly/contracts/client'
-import { safeHttp } from '@activepieces/server-utils'
 import type { FastifyBaseLogger } from 'fastify'
 import { projectService } from '../project/project-service'
+import type { Outcome } from './outcome'
 import { authority, edge } from './veritly-edge'
 import { machineToken } from './veritly-machine-auth'
 
 class DataService {
-    async etls(input: Scope & { query: PageQuery }): Promise<RouteResult<'data', 'data_etls'>> {
+    async etls(input: Scope & { query: PageQuery }): Promise<Outcome<'data', 'data_etls'>> {
         const res = await this.raw({ ...input, route: 'data_etls', query: input.query })
         if (res.status !== 200) {
             return {
@@ -29,7 +29,7 @@ class DataService {
         }
     }
 
-    async datasets(input: Scope & { query: PageQuery }): Promise<RouteResult<'data', 'data_datasets'>> {
+    async datasets(input: Scope & { query: PageQuery }): Promise<Outcome<'data', 'data_datasets'>> {
         const res = await this.raw({ ...input, route: 'data_datasets', query: input.query })
         if (res.status !== 200) {
             return {
@@ -45,7 +45,7 @@ class DataService {
         }
     }
 
-    async job(input: Scope & { id: string }): Promise<RouteResult<'data', 'data_job'>> {
+    async job(input: Scope & { id: string }): Promise<Outcome<'data', 'data_job'>> {
         const res = await this.raw({ ...input, route: 'data_job', params: { id: input.id } })
         if (res.status !== 200) {
             return {
@@ -100,13 +100,13 @@ function path(pattern: string, project: string, params: Readonly<Record<string, 
     return value
 }
 
-function deadline(input: { response_total: number | null; headers: number | null }) {
+function deadline(input: { response_total: number | null, headers: number | null }) {
     if (input.response_total !== null) return input.response_total
     if (input.headers !== null) return input.headers
     throw new Error('Data route has no response deadline')
 }
 
-function identity(project: { externalId?: string | null; metadata?: Record<string, unknown> | null }) {
+function identity(project: { externalId?: string | null, metadata?: Record<string, unknown> | null }) {
     const prefix = 'veritly:project:'
     const ext = project.externalId
     if (!ext?.startsWith(prefix)) throw new Error('Activepieces project is missing Veritly external id')

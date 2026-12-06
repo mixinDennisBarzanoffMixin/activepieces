@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
+import { safeHttp } from '@activepieces/server-utils'
 import type {
     OfficeDestinationCreateInput,
     OfficeDestinationCreateResult,
@@ -14,15 +15,14 @@ import {
     decodeRouteResponse,
     officeRoutes,
     type RouteErrorFor,
-    type RouteResult,
 } from '@veritly/contracts/client'
-import { safeHttp } from '@activepieces/server-utils'
 import type { FastifyBaseLogger } from 'fastify'
 import { projectService } from '../project/project-service'
+import type { Outcome } from './outcome'
 import { authority, edge } from './veritly-edge'
 import { machineToken } from './veritly-machine-auth'
 
-export async function files(input: Scope): Promise<RouteResult<'office', 'office_list'>> {
+export async function files(input: Scope): Promise<Outcome<'office', 'office_list'>> {
     const res = await send({ ...input, route: 'office_list', query: { limit: '100' } })
     if (res.status !== 200) {
         return {
@@ -63,8 +63,8 @@ export async function content(input: Scope & { file: string }): Promise<ContentR
 }
 
 export async function destination(
-    input: Scope & { key: string; value: OfficeDestinationCreateInput },
-): Promise<RouteResult<'office', 'office_destination_create'>> {
+    input: Scope & { key: string, value: OfficeDestinationCreateInput },
+): Promise<Outcome<'office', 'office_destination_create'>> {
     const res = await send({
         ...input,
         route: 'office_destination_create',
@@ -86,8 +86,8 @@ export async function destination(
 }
 
 export async function hook(
-    input: Scope & { key: string; value: OfficeWebhookInput },
-): Promise<RouteResult<'office', 'office_hook'>> {
+    input: Scope & { key: string, value: OfficeWebhookInput },
+): Promise<Outcome<'office', 'office_hook'>> {
     const res = await send({ ...input, route: 'office_hook', body: input.value, key: input.key })
     if (res.status !== 201) {
         return {
@@ -104,8 +104,8 @@ export async function hook(
 }
 
 export async function verify(
-    input: Scope & { key: string; webhook: string; value: OfficeWebhookVerifyInput },
-): Promise<RouteResult<'office', 'office_webhook_verify'>> {
+    input: Scope & { key: string, webhook: string, value: OfficeWebhookVerifyInput },
+): Promise<Outcome<'office', 'office_webhook_verify'>> {
     const res = await send({
         ...input,
         route: 'office_webhook_verify',
@@ -129,7 +129,7 @@ export async function verify(
 
 export async function unhook(
     input: Scope & { webhook: string },
-): Promise<RouteResult<'office', 'office_unhook'>> {
+): Promise<Outcome<'office', 'office_unhook'>> {
     const res = await send({
         ...input,
         route: 'office_unhook',
@@ -151,7 +151,7 @@ export async function unhook(
 
 export async function removeDestination(
     input: Scope & { destination: string },
-): Promise<RouteResult<'office', 'office_destination_remove'>> {
+): Promise<Outcome<'office', 'office_destination_remove'>> {
     const res = await send({
         ...input,
         route: 'office_destination_remove',
@@ -171,7 +171,7 @@ export async function removeDestination(
     }
 }
 
-export function registrationKey(input: { project: string; flow: string; trigger: string; kind: 'destination' | 'hook' }) {
+export function registrationKey(input: { project: string, flow: string, trigger: string, kind: 'destination' | 'hook' }) {
     return `office_${input.kind}_${createHash('sha256')
         .update(input.project)
         .update('\0')
@@ -234,13 +234,13 @@ function path(pattern: string, params: Readonly<Record<string, string>> | undefi
     return value
 }
 
-function timeout(input: { response_total: number | null; headers: number | null }) {
+function timeout(input: { response_total: number | null, headers: number | null }) {
     if (input.response_total !== null) return input.response_total
     if (input.headers !== null) return input.headers
     throw new Error('Office route has no response deadline')
 }
 
-function identity(project: { externalId?: string | null; metadata?: Record<string, unknown> | null }) {
+function identity(project: { externalId?: string | null, metadata?: Record<string, unknown> | null }) {
     const prefix = 'veritly:project:'
     const ext = project.externalId
     if (!ext?.startsWith(prefix)) throw new Error('Activepieces project is missing Veritly external id')
@@ -290,13 +290,13 @@ type Scope = {
 
 type Call = Scope & {
     route:
-        | 'office_list'
-        | 'office_export'
-        | 'office_hook'
-        | 'office_webhook_verify'
-        | 'office_unhook'
-        | 'office_destination_create'
-        | 'office_destination_remove'
+    | 'office_list'
+    | 'office_export'
+    | 'office_hook'
+    | 'office_webhook_verify'
+    | 'office_unhook'
+    | 'office_destination_create'
+    | 'office_destination_remove'
     params?: Readonly<Record<string, string>>
     query?: Readonly<Record<string, string>>
     body?: OfficeDestinationCreateInput | OfficeWebhookInput | OfficeWebhookVerifyInput

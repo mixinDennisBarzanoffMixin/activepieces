@@ -8,21 +8,8 @@ if (!process.env.CI) {
   dotenv.config({ path: path.resolve(__dirname, '.env.e2e') });
 }
 
-const AP_EDITION = process.env.AP_EDITION || 'ce';
-
-const editionConfigs = {
-  ce: {
-    testDir: './scenarios/ce',
-  },
-  ee: {
-    testDir: './scenarios/ee',
-  },
-};
-
-const editionConfig = editionConfigs[AP_EDITION as keyof typeof editionConfigs];
-
 const config: PlaywrightTestConfig = {
-  testDir: editionConfig.testDir,
+  testDir: './scenarios/ce',
   testMatch: '**/*.spec.ts',
   /* Run tests in files in parallel */
   fullyParallel: true,

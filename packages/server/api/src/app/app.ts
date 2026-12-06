@@ -5,6 +5,9 @@ import { createAdapter } from '@socket.io/redis-adapter'
 import { FastifyInstance, FastifyRequest } from 'fastify'
 import { jsonSchemaTransform, jsonSchemaTransformObject } from 'fastify-type-provider-zod'
 import { globalRegistry } from 'zod/v4/core'
+import { agentsModule } from './agents/agents-module'
+import { aiProviderService } from './ai/ai-provider-service'
+import { aiProviderModule } from './ai/ai-provider.module'
 import { appConnectionModule } from './app-connection/app-connection.module'
 import { collaborativeModule } from './core/collaborative/collaborative.module'
 import { rateLimitModule } from './core/security/rate-limit'
@@ -22,6 +25,9 @@ import { SystemJobName } from './helper/system-jobs/common'
 import { systemJobHandlers } from './helper/system-jobs/job-handlers'
 import { systemJobsSchedule } from './helper/system-jobs/system-job'
 import { validateEnvPropsOnStartup } from './helper/system-validator'
+import { knowledgeBaseModule } from './knowledge-base/knowledge-base.module'
+import { mcpServerModule } from './mcp/mcp-module'
+import { mcpOAuthApproveController } from './mcp/oauth/code/mcp-oauth-approve.controller'
 import { communityPiecesModule } from './pieces/community-piece-module'
 import { startDevPieceWatcher } from './pieces/dev-piece-watcher'
 import { pieceModule } from './pieces/metadata/piece-metadata-controller'
@@ -30,8 +36,12 @@ import { pieceSyncService } from './pieces/piece-sync-service'
 import { tagsModule } from './pieces/tags/tags-module'
 import { platformModule } from './platform/platform.module'
 import { storeEntryModule } from './store-entry/store-entry.module'
+import { tablesModule } from './tables/tables.module'
+import { templateModule } from './template/template.module'
 import { appEventRoutingModule } from './trigger/app-event-routing/app-event-routing.module'
 import { triggerModule } from './trigger/trigger.module'
+import { userBadgeModule } from './user/badges/badge-module'
+import { platformUserModule } from './user/platform/platform-user-module'
 import { variableModule } from './variable/variable.module'
 import { veritlyModule } from './veritly/veritly.module'
 import { webhookModule } from './webhooks/webhook-module'
@@ -50,6 +60,7 @@ export async function setupApp(app: FastifyInstance): Promise<FastifyInstance> {
     await systemJobsSchedule(app.log).init()
     await pieceSyncService(app.log).setup()
     await pieceMetadataService(app.log).setup()
+    await aiProviderService(app.log).setup()
     await contributions(app)
     systemJobHandlers.registerJobHandler(SystemJobName.DELETE_FLOW, (data) => flowBackgroundJobs(app.log).deleteFlowHandler(data))
     await validateEnvPropsOnStartup(app.log)
@@ -70,6 +81,9 @@ async function contributions(app: FastifyInstance) {
         appConnectionModule, variableModule, appEventRoutingModule, triggerModule,
         platformModule, humanInputModule, tagsModule, workerModule,
         communityPiecesModule, veritlyModule,
+        agentsModule, aiProviderModule, knowledgeBaseModule, mcpServerModule,
+        mcpOAuthApproveController, tablesModule, templateModule, userBadgeModule,
+        platformUserModule,
     ]) await app.register(module)
 }
 

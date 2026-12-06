@@ -17,7 +17,7 @@ export const flowRunHooks = (log: FastifyBaseLogger) => ({
         if (flowRun.environment === RunEnvironment.TESTING || isManualTrigger) {
             websocketService.to(flowRun.projectId).emit(WebsocketClientEvent.UPDATE_RUN_PROGRESS, {
                 flowRun,
-            } satisfies UpdateRunProgressRequest)
+            } satisfies Pick<UpdateRunProgressRequest, 'flowRun'>)
         }
     },
 })

@@ -253,7 +253,7 @@ export const veritlyOfficeController: FastifyPluginAsyncZod = async (app) => {
                 claim: principal(request).claim,
                 step: request.body.step,
                 path,
-                policy: request.body.policy,
+                policy: request.body.policy === null ? undefined : request.body.policy,
                 inputHash: request.body.inputHash,
             })
         }

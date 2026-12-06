@@ -47,19 +47,13 @@ export const veritlyDataController: FastifyPluginAsyncZod = async (app) => {
         }))
     })
 }
-
 function worker(schema: WorkerSchema) {
     return { config: { security: securityAccess.engine() }, schema }
 }
 
 function send(reply: FastifyReply, result: Result) {
     if (result.kind === 'response') return reply.status(result.status).send(result.value)
-    return reply.status(result.status).send(error(result.error))
-}
-
-function error(value: ResultError) {
-    if ('known' in value && value.known === false) return value.raw
-    return value
+    return reply.status(result.status).send(result.error)
 }
 
 function page(input: unknown): PageQuery {
@@ -81,5 +75,3 @@ type Result =
     | Awaited<ReturnType<typeof data.etls>>
     | Awaited<ReturnType<typeof data.datasets>>
     | Awaited<ReturnType<typeof data.job>>
-
-type ResultError = Extract<Result, { kind: 'error' }>['error']

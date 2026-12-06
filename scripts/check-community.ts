@@ -14,6 +14,10 @@ function forbidden(value: string) {
 function imports(file: string, value: string) {
     const source = ts.createSourceFile(file, value, ts.ScriptTarget.Latest, true)
     function visit(node: ts.Node) {
+        const value = ts.isStringLiteralLike(node) ? node.text : ts.isTemplateExpression(node) ? node.head.text : undefined
+        if (value && /^(?:\.{1,2}\/|packages\/|@activepieces\/ee|@ee\/|ee-embed-sdk$)/.test(value) && forbidden(value)) {
+            hits.push(`${file}:${source.getLineAndCharacterOfPosition(node.pos).line + 1}: ${value}`)
+        }
         const spec = ts.isImportDeclaration(node) || ts.isExportDeclaration(node)
             ? node.moduleSpecifier
             : ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword || node.expression.getText(source) === 'require')

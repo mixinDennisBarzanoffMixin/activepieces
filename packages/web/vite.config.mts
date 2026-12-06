@@ -135,10 +135,6 @@ export default defineConfig(({ command, mode }) => {
           __dirname,
           '../../packages/shared/src',
         ),
-        'ee-embed-sdk': path.resolve(
-          __dirname,
-          '../../packages/ee/embed-sdk/src',
-        ),
         '@activepieces/pieces-framework': path.resolve(
           __dirname,
           '../../packages/pieces/framework/src/index.ts',
@@ -183,7 +179,6 @@ export default defineConfig(({ command, mode }) => {
             '../../packages/pieces/framework/tsconfig.json',
           ),
           path.resolve(__dirname, '../../packages/pieces/common/tsconfig.json'),
-          path.resolve(__dirname, '../../packages/ee/embed-sdk/tsconfig.json'),
         ],
       }),
       customHtmlPlugin({
