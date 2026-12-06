@@ -1,5 +1,6 @@
 import { createPiece, PieceAuth } from '@activepieces/pieces-framework';
 import { PieceCategory } from '@activepieces/shared';
+import { query } from './lib/query';
 import {
   getJob,
   listDatasets,
@@ -14,6 +15,6 @@ export const veritlyData = createPiece({
   authors: ['mixinDennisBarzanoffMixin'],
   categories: [PieceCategory.PRODUCTIVITY],
   auth: PieceAuth.None(),
-  actions: [etls, listDatasets, getJob],
+  actions: [query, etls, listDatasets, getJob],
   triggers: [],
 });

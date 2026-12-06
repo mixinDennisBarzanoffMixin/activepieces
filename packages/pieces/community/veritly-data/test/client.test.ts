@@ -7,11 +7,11 @@ describe('Veritly Data automation client', () => {
       port: 0,
       fetch(request) {
         expect(new URL(request.url).pathname).toBe('/v1/veritly/worker/data/etls')
-        return Response.json({ etls: [], next_cursor: null })
+        return Response.json({ etls: [], unreadable: [], next_cursor: null })
       },
     })
     try {
-      expect(await data.create(context(server.port)).etls()).toEqual({ etls: [], next_cursor: null })
+      expect(await data.create(context(server.port)).etls()).toEqual({ etls: [], unreadable: [], next_cursor: null })
     } finally { server.stop(true) }
   })
   test('decodes canonical dataset pages from the engine proxy', async () => {
@@ -21,12 +21,12 @@ describe('Veritly Data automation client', () => {
         expect(new URL(request.url).pathname).toBe('/v1/veritly/worker/data/datasets')
         expect(new URL(request.url).searchParams.get('limit')).toBe('100')
         expect(request.headers.get('authorization')).toBe('Bearer engine')
-        return Response.json({ datasets: [], next_cursor: null })
+        return Response.json({ datasets: [], unreadable: [], next_cursor: null })
       },
     })
     const value = await data.create(context(server.port)).datasets()
     server.stop(true)
-    expect(value).toEqual({ datasets: [], next_cursor: null })
+    expect(value).toEqual({ datasets: [], unreadable: [], next_cursor: null })
   })
 
   test('rejects literal and escaped-equivalent duplicate response keys', async () => {

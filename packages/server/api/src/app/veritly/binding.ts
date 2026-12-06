@@ -1,5 +1,5 @@
 import { safeHttp } from '@activepieces/server-utils'
-import { WorkflowOperation } from '@veritly/contracts'
+import { WorkflowActivityCommand, WorkflowOperation } from '@veritly/contracts'
 import { decodeRouteResponse, routes } from '@veritly/contracts/client'
 import { FastifyBaseLogger } from 'fastify'
 import { z } from 'zod'
@@ -17,6 +17,12 @@ const repo = repoFactory(BindingEntity)
 const schema = z.object({ veritly: z.object({ projectId: z.string() }) })
 
 export const binding = (log: FastifyBaseLogger) => ({
+    async activity(input: { flow: string, project: string, run: string, step: string, claim: string, slot: string, command: WorkflowActivityCommand }) {
+        const token = await binding(log).permit({ ...input, operation: 'read' })
+        const project = schema.parse((await projectRepo().findOneByOrFail({ id: input.project })).metadata).veritly.projectId
+        const res = await call('workflow_activity', project, undefined, { token, slot: input.slot, command: input.command })
+        return decodeRouteResponse('server', 'workflow_activity', res.status, res.data)
+    },
     async consent(request: HeaderRequest, flow: string, project: string) {
         await distributedLock(log).runExclusive({ key: `veritly:consent:${flow}`, timeoutInSeconds: 5, fn: async () => {
             if (await repo().existsBy({ flowId: flow })) return
@@ -52,7 +58,7 @@ export const binding = (log: FastifyBaseLogger) => ({
     },
 })
 
-async function call(route: 'workflow_binding' | 'workflow_permit' | 'workflow_revoke', project: string, token: string | undefined, body: unknown, flow = '') {
+async function call(route: 'workflow_binding' | 'workflow_permit' | 'workflow_revoke' | 'workflow_activity', project: string, token: string | undefined, body: unknown, flow = '') {
     const res = await safeHttp.axios.request({
         url: new URL(routes[route].path.replace('{project}', encodeURIComponent(project)).replace('{flow}', encodeURIComponent(flow)), edge()).toString(),
         method: route === 'workflow_revoke' ? 'DELETE' : 'POST',
