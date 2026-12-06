@@ -19,6 +19,7 @@ export default function VeritlyAutomationWorkspace(props: Props) {
   const current = useSyncExternalStore(driver.subscribe, driver.current);
   const theme = useSyncExternalStore(driver.observe, driver.theme);
   const active = useSyncExternalStore(driver.listen, driver.visible);
+  const epoch = useSyncExternalStore(driver.changes, driver.epoch);
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark');
     document.documentElement.style.colorScheme = theme;
@@ -63,6 +64,7 @@ export default function VeritlyAutomationWorkspace(props: Props) {
 
   return (
     <VeritlyAutomationEditorRoot
+      key={`${current.request}:${epoch}`}
       {...current.payload}
       active={active}
       register={register}

@@ -346,109 +346,129 @@ export const flowService = (log: FastifyBaseLogger) => ({
         platformId,
         operation,
     }: UpdateParams): Promise<PopulatedFlow> {
+        return distributedLock(log).runExclusive({ key: `flow-edit-${id}`, timeoutInSeconds: 5, fn: async () => {
+            if (operation.type === FlowOperationType.USE_AS_DRAFT) {
+                const head = await flowVersionService(log).getFlowVersionOrThrow({ flowId: id, versionId: undefined })
+                if (head.id !== operation.request.head.id || head.updated !== operation.request.head.updated) {
+                    throw new ActivepiecesError({ code: ErrorCode.FLOW_OPERATION_IN_PROGRESS, params: { message: 'The flow changed. Refresh History before restoring.' } })
+                }
+                const source = await flowVersionService(log).getFlowVersionOrThrow({ flowId: id, versionId: operation.request.versionId })
+                if (source.flowId !== id || source.state !== FlowVersionState.LOCKED) {
+                    throw new ActivepiecesError({ code: ErrorCode.FLOW_OPERATION_INVALID, params: { message: 'Choose a saved version of this flow.' } })
+                }
+            }
 
-        if (operation.type === FlowOperationType.LOCK_AND_PUBLISH || operation.type === FlowOperationType.CHANGE_STATUS) {
-            const flow = await this.getOneOrThrow({
+            if (operation.type === FlowOperationType.LOCK_AND_PUBLISH || operation.type === FlowOperationType.CHANGE_STATUS) {
+                const flow = await this.getOneOrThrow({
+                    id,
+                    projectId,
+                })
+                if (flow.operationStatus === FlowOperationStatus.DELETING) {
+                    throw new ActivepiecesError({
+                        code: ErrorCode.FLOW_OPERATION_IN_PROGRESS,
+                        params: {
+                            message: 'This flow is getting deleted.',
+                        },
+                    })
+                }
+            }
+
+            switch (operation.type) {
+                case FlowOperationType.LOCK_AND_PUBLISH: {
+                    await this.updatedPublishedVersionId({
+                        id,
+                        userId,
+                        projectId,
+                        platformId,
+                    })
+                    await applyStatusChange({ id, projectId, newStatus: operation.request.status ?? FlowStatus.ENABLED }, log)
+                    break
+                }
+
+                case FlowOperationType.CHANGE_STATUS: {
+                    await applyStatusChange({ id, projectId, newStatus: operation.request.status }, log)
+                    break
+                }
+
+                case FlowOperationType.CHANGE_FOLDER: {
+                    await flowRepo().update(id, {
+                        folderId: operation.request.folderId,
+                    })
+                    log.info({ flowId: id, folderId: operation.request.folderId }, 'Flow moved to folder')
+                    break
+                }
+
+                case FlowOperationType.UPDATE_METADATA: {
+                    await this.updateMetadata({
+                        id,
+                        projectId,
+                        metadata: operation.request.metadata,
+                    })
+                    break
+                }
+
+                case FlowOperationType.UPDATE_MINUTES_SAVED: {
+                    await flowRepo().update(id, {
+                        timeSavedPerRun: operation.request.timeSavedPerRun,
+                    })
+                    break
+                }
+
+                case FlowOperationType.UPDATE_OWNER: {
+                    await flowRepo().update(id, {
+                        ownerId: operation.request.ownerId,
+                    })
+                    break
+                }
+                case FlowOperationType.ADD_NOTE:
+                case FlowOperationType.UPDATE_NOTE:
+                case FlowOperationType.DELETE_NOTE: {
+                    const lastVersion = await flowVersionService(
+                        log,
+                    ).getFlowVersionOrThrow({
+                        flowId: id,
+                        versionId: undefined,
+                    })
+                    await flowVersionService(log).applyOperation({
+                        userId,
+                        projectId,
+                        platformId,
+                        flowVersion: lastVersion,
+                        userOperation: operation,
+                    })
+                    break
+                }
+                default: {
+                    const lastVersion = await createNewDraftIfVersionIsPublished({
+                        flowId: id,
+                        projectId,
+                        platformId,
+                        userId,
+                        log,
+                    })
+                    await flowVersionService(log).applyOperation({
+                        userId,
+                        projectId,
+                        platformId,
+                        flowVersion: lastVersion,
+                        userOperation: operation,
+                    })
+                }
+            }
+
+            if (operation.type === FlowOperationType.USE_AS_DRAFT) {
+                const restored = await this.getOnePopulatedOrThrow({ id, projectId })
+                await flowVersionService(log).applyOperation({ userId, projectId, platformId, flowVersion: restored.version, userOperation: { type: FlowOperationType.LOCK_FLOW, request: {} } })
+                await flowSideEffects(log).postRestore({ flow: restored, source: operation.request.versionId })
+            }
+            if (operation.type === FlowOperationType.LOCK_FLOW || operation.type === FlowOperationType.LOCK_AND_PUBLISH) {
+                await flowSideEffects(log).postSave(await this.getOnePopulatedOrThrow({ id, projectId }))
+            }
+            return this.getOnePopulatedOrThrow({
                 id,
                 projectId,
             })
-            if (flow.operationStatus === FlowOperationStatus.DELETING) {
-                throw new ActivepiecesError({
-                    code: ErrorCode.FLOW_OPERATION_IN_PROGRESS,
-                    params: {
-                        message: 'This flow is getting deleted.',
-                    },
-                })
-            }
-        }
-
-        switch (operation.type) {
-            case FlowOperationType.LOCK_AND_PUBLISH: {
-                await this.updatedPublishedVersionId({
-                    id,
-                    userId,
-                    projectId,
-                    platformId,
-                })
-                await applyStatusChange({ id, projectId, newStatus: operation.request.status ?? FlowStatus.ENABLED }, log)
-                break
-            }
-
-            case FlowOperationType.CHANGE_STATUS: {
-                await applyStatusChange({ id, projectId, newStatus: operation.request.status }, log)
-                break
-            }
-
-            case FlowOperationType.CHANGE_FOLDER: {
-                await flowRepo().update(id, {
-                    folderId: operation.request.folderId,
-                })
-                log.info({ flowId: id, folderId: operation.request.folderId }, 'Flow moved to folder')
-                break
-            }
-
-            case FlowOperationType.UPDATE_METADATA: {
-                await this.updateMetadata({
-                    id,
-                    projectId,
-                    metadata: operation.request.metadata,
-                })
-                break
-            }
-
-            case FlowOperationType.UPDATE_MINUTES_SAVED: {
-                await flowRepo().update(id, {
-                    timeSavedPerRun: operation.request.timeSavedPerRun,
-                })
-                break
-            }
-
-            case FlowOperationType.UPDATE_OWNER: {
-                await flowRepo().update(id, {
-                    ownerId: operation.request.ownerId,
-                })
-                break
-            }
-            case FlowOperationType.ADD_NOTE:
-            case FlowOperationType.UPDATE_NOTE:
-            case FlowOperationType.DELETE_NOTE: {
-                const lastVersion = await flowVersionService(
-                    log,
-                ).getFlowVersionOrThrow({
-                    flowId: id,
-                    versionId: undefined,
-                })
-                await flowVersionService(log).applyOperation({
-                    userId,
-                    projectId,
-                    platformId,
-                    flowVersion: lastVersion,
-                    userOperation: operation,
-                })
-                break
-            }
-            default: {
-                const lastVersion = await createNewDraftIfVersionIsPublished({
-                    flowId: id,
-                    projectId,
-                    platformId,
-                    userId,
-                    log,
-                })
-                await flowVersionService(log).applyOperation({
-                    userId,
-                    projectId,
-                    platformId,
-                    flowVersion: lastVersion,
-                    userOperation: operation,
-                })
-            }
-        }
-
-        return this.getOnePopulatedOrThrow({
-            id,
-            projectId,
-        })
+        } })
     },
     async updatedPublishedVersionId({
         id,

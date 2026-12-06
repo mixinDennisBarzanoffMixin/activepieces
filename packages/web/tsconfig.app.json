@@ -1,26 +1,22 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
+    "rootDir": "../../..",
     "outDir": "../../dist/out-tsc",
-    "types": [
-      "node",
-      "vite/client"
-    ],
+    "types": ["node", "vite/client"],
     "noEmit": true,
     "baseUrl": ".",
     "paths": {
-      "@/*": [
-        "./src/*"
+      "@veritly/contracts": [
+        "../../../veritly-contracts/typescript/src/index.ts"
       ],
-      "@activepieces/shared": [
-        "../../packages/shared/src"
-      ],
+      "@veritly/contracts/*": ["../../../veritly-contracts/typescript/src/*"],
+      "@/*": ["./src/*"],
+      "@activepieces/shared": ["../../packages/shared/src"],
       "@activepieces/pieces-framework": [
         "../../packages/pieces/framework/src/index.ts"
       ],
-      "@activepieces/piece-ai": [
-        "../../packages/pieces/community/ai/src"
-      ]
+      "@activepieces/piece-ai": ["../../packages/pieces/community/ai/src"]
     }
   },
   "exclude": [
@@ -33,5 +29,12 @@
     "src/**/*.spec.jsx",
     "src/**/*.test.jsx"
   ],
-  "include": ["src/**/*.js", "src/**/*.jsx", "src/**/*.ts", "src/**/*.tsx", "i18next-parser.config.js", "src/app/builder/builder-flow-status-section/index.tsx"]
+  "include": [
+    "src/**/*.js",
+    "src/**/*.jsx",
+    "src/**/*.ts",
+    "src/**/*.tsx",
+    "i18next-parser.config.js",
+    "src/app/builder/builder-flow-status-section/index.tsx"
+  ]
 }

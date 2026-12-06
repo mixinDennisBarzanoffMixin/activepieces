@@ -29,6 +29,7 @@ import { piecesApi, piecesHooks, formUtils } from '@/features/pieces';
 import { catalog } from './veritly-catalog';
 import { graph } from './veritly-graph';
 import { VeritlyHook } from './veritly-hook';
+import { VeritlyPreview } from './veritly-preview';
 import { ActivepiecesSave } from './veritly-save';
 
 function Community(props: { step: FlowAction | FlowTrigger }) {
@@ -102,7 +103,7 @@ function Branch(props: { step: RouterAction; editable: boolean }) {
         >
           {Object.values(BranchOperator).map((value) => (
             <option key={value} value={value}>
-              {value.toLowerCase().replaceAll('_', ' ')}
+              {graph.comparator(value)}
             </option>
           ))}
         </select>
@@ -180,6 +181,22 @@ function Native(props: NativeProps) {
         signal,
       }),
     enabled: kind === 'sheet',
+  });
+  const book = files.data?.find((row) => row.id === input.file);
+  const sheets = useQuery({
+    queryKey: ['veritly-worksheets', props.project, book?.id, book?.revision],
+    queryFn: ({ signal }) => {
+      if (!book) throw new Error('Choose a workbook.');
+      return catalog.sheets({
+        project: props.project,
+        base: props.services.office,
+        file: book.id,
+        revision: book.revision,
+        signal,
+      });
+    },
+    enabled: kind === 'sheet' && Boolean(book),
+    gcTime: 0,
   });
   const update = (
     key: string,
@@ -517,6 +534,17 @@ function Native(props: NativeProps) {
             <>
               {array('measures', 'Measures', model.data?.model.measures || [])}
               {array('dimensions', 'Group by', model.data?.fields || [])}
+              <VeritlyPreview
+                key={JSON.stringify([
+                  input.model,
+                  input.revision,
+                  input.measures,
+                  input.dimensions,
+                ])}
+                project={props.project}
+                base={props.services.data}
+                input={input}
+              />
             </>
           ) : (
             <>
@@ -584,7 +612,12 @@ function Native(props: NativeProps) {
             Workbook
             <select
               value={typeof input.file === 'string' ? input.file : ''}
-              onChange={(event) => update('file', event.target.value)}
+              onChange={(event) =>
+                update('file', event.target.value, {
+                  sheet: '',
+                  revision: null,
+                })
+              }
             >
               <option value="">Choose a workbook</option>
               {files.data?.map((row) => (
@@ -600,12 +633,71 @@ function Native(props: NativeProps) {
               <button onClick={() => void files.refetch()}>Try again</button>
             </p>
           )}
-          {field('sheet', 'Sheet')}
+          <label className="flow-field">
+            Sheet
+            <select
+              value={typeof input.sheet === 'string' ? input.sheet : ''}
+              disabled={!book || sheets.isPending}
+              onChange={(event) => update('sheet', event.target.value)}
+            >
+              <option value="">
+                {sheets.isFetching ? 'Loading sheets…' : 'Choose a sheet'}
+              </option>
+              {sheets.data?.map((row) => (
+                <option key={row.id} value={row.name}>
+                  {row.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {sheets.isError && (
+            <p role="alert">
+              Could not load sheets.{' '}
+              <button onClick={() => void sheets.refetch()}>Try again</button>
+            </p>
+          )}
           {field('cell', 'Starting cell')}
           <label className="flow-field">
             Write mode
-            <input readOnly value="Write AI result as literal cell text" />
+            <select
+              value={typeof input.mode === 'string' ? input.mode : ''}
+              onChange={(event) => update('mode', event.target.value)}
+            >
+              <option value="" disabled>
+                Choose a write mode
+              </option>
+              <option value="replace">Replace cell text</option>
+              <option value="append_text">Append to cell text</option>
+            </select>
           </label>
+          <label className="flow-field">
+            Expected revision
+            <select
+              value={
+                input.revision === null ? 'current' : String(input.revision)
+              }
+              onChange={(event) =>
+                update(
+                  'revision',
+                  event.target.value === 'current'
+                    ? null
+                    : Number(event.target.value),
+                )
+              }
+            >
+              <option value="current">Current when the run starts</option>
+              {book && (
+                <option value={book.revision}>
+                  Pin revision {book.revision}
+                </option>
+              )}
+            </select>
+          </label>
+          <small>
+            Writes literal text, up to 4,000 characters total. Append accepts
+            empty or text cells; formulas and other value types require Replace.
+            Every write checks the workbook revision before saving.
+          </small>
         </>
       )}
       {step.name === 'trigger' && (

@@ -39,6 +39,7 @@ import { flowsApi, flowHooks } from '@/features/flows';
 import { VeritlyGraph } from './veritly-graph';
 import { VeritlyInspector } from './veritly-inspector';
 import { ActivepiecesSave } from './veritly-save';
+import { VeritlyTools } from './veritly-tools';
 
 function failure(input: { error: unknown; message?: string }) {
   const parsed = tryParseFriendlyPieceError(input.error);
@@ -120,6 +121,7 @@ function Status(props: { status: string }) {
 function Timeline(props: {
   project: string;
   run: FlowRun;
+  active: boolean;
   editable: boolean;
   retry: () => void;
   busy: boolean;
@@ -135,8 +137,8 @@ function Timeline(props: {
       </div>
       <p className="flow-meta">
         {new Date(props.run.startTime || props.run.created).toLocaleString()} ·
-        Saved version {props.run.flowVersionId.slice(0, 7)} · Run{' '}
-        {props.run.id.slice(0, 7)}
+        Attempt {props.run.attempt} · Saved version{' '}
+        {props.run.flowVersionId.slice(0, 7)} · Run {props.run.id.slice(0, 7)}
       </p>
       <button
         className="flow-jump"
@@ -153,7 +155,11 @@ function Timeline(props: {
             isFailedState(props.run.status) &&
             props.run.failedStep?.name === step.name;
           return (
-            <li key={step.name} className={failed ? 'flow-failed' : ''}>
+            <li
+              key={step.name}
+              data-status={failed ? 'FAILED' : output?.status}
+              className={failed ? 'flow-failed' : ''}
+            >
               <div className="flow-step-heading">
                 <strong>{step.displayName}</strong>
                 <Status
@@ -190,9 +196,13 @@ function Timeline(props: {
                   </button>
                 </div>
               )}
-              {output?.status === StepOutputStatus.SUCCEEDED && (
-                <Receipt output={output.output} project={props.project} />
-              )}
+              <Receipt output={output?.output} project={props.project} />
+              <VeritlyTools
+                project={props.project}
+                output={output?.output}
+                active={props.active}
+                running={output?.status === StepOutputStatus.RUNNING}
+              />
             </li>
           );
         })}
@@ -242,8 +252,24 @@ export function VeritlySurface(props: {
       flowRunsApi.list({
         flowId: [flow.id],
         projectId: flow.projectId,
+        rootsOnly: true,
         limit: 50,
       }),
+    refetchInterval: props.active && tab === 'runs' ? 3000 : false,
+  });
+  const root = run ? (run.attempt === 1 ? run.id : run.attemptRoot) : undefined;
+  const attempts = useQuery({
+    queryKey: ['veritly-attempts', root],
+    enabled: props.active && tab === 'runs' && Boolean(root),
+    queryFn: () => {
+      if (!root) throw new Error('Missing attempt root');
+      return flowRunsApi.list({
+        flowId: [flow.id],
+        projectId: flow.projectId,
+        attemptRoot: root,
+        limit: 1000,
+      });
+    },
     refetchInterval: props.active && tab === 'runs' ? 3000 : false,
   });
   const detail = useQuery({
@@ -484,7 +510,7 @@ export function VeritlySurface(props: {
             {list.data?.data.map((item) => (
               <button
                 key={item.id}
-                aria-current={run?.id === item.id ? 'true' : undefined}
+                aria-current={root === item.id ? 'true' : undefined}
                 onClick={() => view.mutate(item.id)}
               >
                 {new Date(item.created).toLocaleString()}
@@ -504,7 +530,7 @@ export function VeritlySurface(props: {
                 Run
                 <select
                   aria-label="Run"
-                  value={run?.id || ''}
+                  value={root || ''}
                   onChange={(event) => view.mutate(event.target.value)}
                 >
                   <option value="" disabled>
@@ -518,6 +544,25 @@ export function VeritlySurface(props: {
                   ))}
                 </select>
               </label>
+              {run && (
+                <label>
+                  Attempt
+                  <select
+                    aria-label="Attempt"
+                    value={run.id}
+                    disabled={view.isPending}
+                    onChange={(event) => view.mutate(event.target.value)}
+                  >
+                    {[...(attempts.data?.data || [run])]
+                      .sort((a, b) => a.attempt - b.attempt)
+                      .map((item) => (
+                        <option key={item.id} value={item.id}>
+                          Attempt {item.attempt} · {label(item.status)}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+              )}
               <span>Running as {owner || 'flow owner'}</span>
               {run &&
                 !isFlowRunStateTerminal({
@@ -543,6 +588,7 @@ export function VeritlySurface(props: {
               <Timeline
                 project={props.project}
                 run={run}
+                active={props.active}
                 editable={props.editable && isFailedState(run.status)}
                 retry={() => action.mutate('retry')}
                 busy={action.isPending}

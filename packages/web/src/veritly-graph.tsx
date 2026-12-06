@@ -75,7 +75,7 @@ function summary(step: FlowAction | FlowTrigger) {
     return condition
       ? [
           condition.firstValue,
-          condition.operator?.toLowerCase().replaceAll('_', ' '),
+          comparator(condition.operator),
           'secondValue' in condition ? condition.secondValue : '',
         ]
           .filter(Boolean)
@@ -121,6 +121,17 @@ function summary(step: FlowAction | FlowTrigger) {
         )?.replaceAll('_', ' ') || 'Configure connector'
       );
   }
+}
+
+function comparator(operator: BranchOperator | undefined) {
+  if (!operator) return '';
+  if (operator === BranchOperator.NUMBER_IS_LESS_THAN) return '<';
+  if (operator === BranchOperator.NUMBER_IS_GREATER_THAN) return '>';
+  if (operator === BranchOperator.NUMBER_IS_EQUAL_TO) return '=';
+  return operator
+    .toLowerCase()
+    .replace(/^(text|boolean|date|list)_/, '')
+    .replaceAll('_', ' ');
 }
 
 function Glyph(props: { step: FlowAction | FlowTrigger }) {
@@ -260,6 +271,8 @@ function Add(props: { parent: string; branch?: number; loop?: boolean }) {
             file: '',
             sheet: '',
             cell: 'A1',
+            mode: 'replace',
+            revision: null,
           }
         : { model: '', revision: 1, measures: [], dimensions: [] };
     const request: UpdateActionRequest = {
@@ -418,4 +431,4 @@ export function VeritlyGraph() {
   );
 }
 
-export const graph = { identity, summary, Glyph };
+export const graph = { identity, summary, comparator, Glyph };

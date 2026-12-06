@@ -14,6 +14,7 @@ import {
     ApplicationEventName,
     assertNotNullOrUndefined,
     Cell,
+    DefaultProjectRole,
     ColorName,
     EventDestinationScope,
     Field,
@@ -436,6 +437,9 @@ export const createMockOtp = (otp?: Partial<OtpModel>): OtpModel => {
 
 export const createMockFlowRun = (flowRun?: Partial<FlowRun>): FlowRun => {
     return {
+        attempt: flowRun?.attempt === undefined ? 1 : flowRun.attempt,
+        attemptRoot: flowRun?.attemptRoot,
+        retryOf: flowRun?.retryOf,
         id: flowRun?.id ?? apId(),
         created: flowRun?.created ?? faker.date.recent().toISOString(),
         updated: flowRun?.updated ?? faker.date.recent().toISOString(),

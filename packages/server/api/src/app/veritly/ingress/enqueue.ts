@@ -36,7 +36,7 @@ export async function enqueue(tx: EntityManager, input: { flow: Flow, version: F
         id: apId(), created: now, updated: now, projectId: input.flow.projectId, flowId: input.flow.id,
         flowVersionId: input.version.id, environment: RunEnvironment.PRODUCTION, status: FlowRunStatus.QUEUED,
         parentRunId: undefined, failParentOnFailure: true, stepNameToTest: undefined, tags: [],
-        triggeredBy: undefined, logsFileId: null,
+        triggeredBy: undefined, logsFileId: null, attempt: 1,
     }
     const id = apId()
     const job = ExecuteFlowJobData.parse({

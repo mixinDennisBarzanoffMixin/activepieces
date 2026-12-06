@@ -33,7 +33,7 @@ export const officeInbox = {
         return databaseConnection().transaction(async (manager) => {
             await assertFlow(manager, input)
             await manager.query(
-                `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`,
+                'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
                 [`${input.project}\0${input.flow}\0${input.trigger}`],
             )
             const repo = registrations(manager)
@@ -250,8 +250,8 @@ export const officeInbox = {
     },
 }
 
-export async function officeLease(input: { id: string; claim: string }) {
-    const rows: Array<{ tracked: boolean; active: boolean }> = await databaseConnection().query(
+export async function officeLease(input: { id: string, claim: string }) {
+    const rows: Array<{ tracked: boolean, active: boolean }> = await databaseConnection().query(
         `SELECT EXISTS(
              SELECT 1 FROM veritly_office_inbox WHERE "runId" = $1
          ) AS tracked,
@@ -292,6 +292,7 @@ export function requestHash(input: HashInput) {
 function flow(input: Accept, now: string): Omit<FlowRun, 'steps'> {
     return {
         id: apId(),
+        attempt: 1,
         projectId: input.project,
         flowId: input.flow,
         flowVersionId: input.version,

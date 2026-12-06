@@ -111,6 +111,7 @@ export enum StepLocationRelativeToParent {
 
 export const UseAsDraftRequest = z.object({
     versionId: z.string(),
+    head: z.object({ id: z.string(), updated: z.string() }),
 })
 export type UseAsDraftRequest = z.infer<typeof UseAsDraftRequest>
 

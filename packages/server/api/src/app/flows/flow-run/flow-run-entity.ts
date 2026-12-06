@@ -28,6 +28,9 @@ export const FlowRunEntity = new EntitySchema<FlowRunSchema>({
         ...BaseColumnSchemaPart,
         projectId: ApIdSchema,
         flowId: ApIdSchema,
+        attempt: { type: Number, nullable: false, default: 1 },
+        attemptRoot: { ...ApIdSchema, nullable: true },
+        retryOf: { ...ApIdSchema, nullable: true },
         flowVersionId: ApIdSchema,
         environment: {
             type: String,
@@ -91,6 +94,8 @@ export const FlowRunEntity = new EntitySchema<FlowRunSchema>({
         },
     },
     indices: [
+        { name: 'idx_run_attempt_root', columns: ['projectId', 'attemptRoot'] },
+        { name: 'idx_run_retry_of', columns: ['projectId', 'retryOf'], unique: true },
         {
             name: 'idx_run_project_id_environment_flow_id_status_created_archived_',
             columns: ['projectId', 'environment', 'flowId', 'status', 'created', 'archivedAt'],

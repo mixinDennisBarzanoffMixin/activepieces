@@ -4,13 +4,22 @@ import {
     FlowStatus,
     FlowVersion,
     isNil,
+    PopulatedFlow,
 } from '@activepieces/shared'
 import { FastifyBaseLogger } from 'fastify'
 import { triggerSourceService } from '../../trigger/trigger-source/trigger-source-service'
-import { sampleDataService } from '../step-run/sample-data.service'
+import { history } from '../../veritly/history'
 import { officeRegistrationCleanup } from '../../veritly/office/office-registration-cleanup'
+import { sampleDataService } from '../step-run/sample-data.service'
+
 
 export const flowSideEffects = (log: FastifyBaseLogger) => ({
+    async postSave(flow: PopulatedFlow): Promise<void> {
+        await history(log).saved(flow)
+    },
+    async postRestore(input: { flow: PopulatedFlow, source: string }): Promise<void> {
+        await history(log).restored(input)
+    },
     async preUpdateStatus({
         newStatus,
         flowToUpdate,

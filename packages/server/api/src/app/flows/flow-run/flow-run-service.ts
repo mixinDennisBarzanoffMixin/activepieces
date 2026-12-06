@@ -1,5 +1,4 @@
 import { apDayjs } from '@activepieces/server-utils'
-import { binding } from '../../veritly/binding'
 import {
     ActivepiecesError,
     apId,
@@ -8,6 +7,7 @@ import {
     ExecuteFlowJobData,
     ExecutionType,
     ExecutioOutputFile,
+    FileCompression,
     FileType,
     FlowId,
     FlowRetryStrategy,
@@ -17,6 +17,7 @@ import {
     FlowRunStatus,
     FlowRunWithRetryError,
     FlowVersionId,
+    isFailedState,
     isFlowRunStateTerminal,
     isNil,
     JobPayload,
@@ -36,6 +37,7 @@ import { FastifyBaseLogger } from 'fastify'
 import pLimit from 'p-limit'
 import { ArrayContains, In, IsNull, Not, Repository, SelectQueryBuilder } from 'typeorm'
 import { repoFactory } from '../../core/db/repo-factory'
+import { distributedLock } from '../../database/redis-connections'
 import { fileService } from '../../file/file.service'
 import { buildPaginator } from '../../helper/pagination/build-paginator'
 import { paginationHelper } from '../../helper/pagination/pagination-utils'
@@ -43,6 +45,7 @@ import { Order } from '../../helper/pagination/paginator'
 import { system } from '../../helper/system/system'
 import { AppSystemProp } from '../../helper/system/system-props'
 import { projectService } from '../../project/project-service'
+import { binding } from '../../veritly/binding'
 import { jobQueue, JobType } from '../../workers/job-queue/job-queue'
 import { payloadOffloader } from '../../workers/payload-offloader'
 import { flowService } from '../flow/flow.service'
@@ -105,6 +108,10 @@ export const flowRunService = (log: FastifyBaseLogger) => ({
                 status: In(params.status),
             })
         }
+        if (params.attemptRoot) {
+            query = query.andWhere('(flow_run."attemptRoot" = :root OR flow_run.id = :root)', { root: params.attemptRoot })
+        }
+        if (params.rootsOnly) query = query.andWhere('flow_run."retryOf" IS NULL')
         if (params.createdAfter) {
             query = query.andWhere('flow_run.created >= :createdAfter', {
                 createdAfter: params.createdAfter,
@@ -161,26 +168,7 @@ export const flowRunService = (log: FastifyBaseLogger) => ({
 
         switch (strategy) {
             case FlowRetryStrategy.FROM_FAILED_STEP: {
-                await flowRunRepo().update({
-                    id: oldFlowRun.id,
-                    projectId: oldFlowRun.projectId,
-                }, {
-                    status: FlowRunStatus.QUEUED,
-                    startTime: apDayjs().toISOString(),
-                    finishTime: null,
-                })
-                const updatedFlowRun = await findFlowRunOrThrow(oldFlowRun.id)
-                const platformId = await projectService(log).getPlatformId(updatedFlowRun.projectId)
-                await flowRunSideEffects(log).onRetry(updatedFlowRun)
-                return addToQueue({
-                    flowRun: updatedFlowRun,
-                    platformId,
-                    streamStepProgress: StreamStepProgress.NONE,
-                    executionType: ExecutionType.RESUME,
-                    resumeReason: ResumeReason.RETRY,
-                    workerHandlerId: undefined,
-                    httpRequestId: undefined,
-                }, log)
+                return attempt({ run: oldFlowRun, log })
             }
             case FlowRetryStrategy.ON_LATEST_VERSION: {
                 const latestFlowVersion = await flowVersionService(log).getLatestLockedVersionOrThrow(
@@ -615,6 +603,36 @@ export async function addToQueue(params: AddToQueueParams, log: FastifyBaseLogge
     return params.flowRun
 }
 
+async function attempt({ run, log }: { run: FlowRun, log: FastifyBaseLogger }): Promise<FlowRun> {
+    return distributedLock(log).runExclusive({ key: `flow-retry-${run.id}`, timeoutInSeconds: 5, fn: async () => {
+        const existing = await flowRunRepo().findOneBy({ projectId: run.projectId, flowId: run.flowId, retryOf: run.id })
+        if (existing) return existing.status === FlowRunStatus.QUEUED ? resume({ run: existing, log }) : existing
+        if (!isFailedState(run.status) || !run.logsFileId) {
+            throw new ActivepiecesError({ code: ErrorCode.FLOW_OPERATION_INVALID, params: { message: 'Choose a failed run with an available execution journal.' } })
+        }
+        const root = run.attempt === 1 ? run.id : run.attemptRoot
+        if (!root) throw new Error('The retry lineage is missing')
+        const journal = await fileService(log).getDataOrThrow({ projectId: run.projectId, fileId: run.logsFileId, type: FileType.FLOW_RUN_LOG })
+        const file = await fileService(log).save({ projectId: run.projectId, platformId: await projectService(log).getPlatformId(run.projectId), type: FileType.FLOW_RUN_LOG, data: journal.data, size: journal.data.byteLength, compression: FileCompression.NONE })
+        const next = await flowRunRepo().save({
+            id: apId(), projectId: run.projectId, flowId: run.flowId, flowVersionId: run.flowVersionId,
+            environment: run.environment, parentRunId: run.parentRunId, failParentOnFailure: run.failParentOnFailure,
+            triggeredBy: run.triggeredBy, tags: run.tags, logsFileId: file.id,
+            attempt: run.attempt + 1, attemptRoot: root, retryOf: run.id, status: FlowRunStatus.QUEUED,
+            stepNameToTest: run.stepNameToTest,
+        })
+        await flowRunSideEffects(log).onRetry(next)
+        return resume({ run: next, log })
+    } })
+}
+
+async function resume({ run, log }: { run: FlowRun, log: FastifyBaseLogger }): Promise<FlowRun> {
+    return addToQueue({ flowRun: run, platformId: await projectService(log).getPlatformId(run.projectId),
+        streamStepProgress: StreamStepProgress.NONE, executionType: ExecutionType.RESUME,
+        resumeReason: ResumeReason.RETRY, workerHandlerId: undefined, httpRequestId: undefined,
+    }, log)
+}
+
 export async function findFlowRunOrThrow(flowRunId: FlowRunId): Promise<FlowRun> {
     const flowRun = await queryBuilderForFlowRun(flowRunRepo()).where({ id: flowRunId }).getOne()
     if (isNil(flowRun)) {
@@ -652,6 +670,7 @@ async function queueOrCreateInstantly(params: CreateParams, log: FastifyBaseLogg
     const now = new Date().toISOString()
     const flowRun: FlowRun = {
         id: apId(),
+        attempt: 1,
         projectId: params.projectId,
         flowId: params.flowId,
         flowVersionId: params.flowVersionId,
@@ -693,6 +712,8 @@ type CreateParams = {
 
 type ListParams = {
     projectId: ProjectId
+    attemptRoot?: FlowRunId
+    rootsOnly?: boolean
     flowId: FlowId[] | undefined
     status: FlowRunStatus[] | undefined
     cursor: Cursor | null

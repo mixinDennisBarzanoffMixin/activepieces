@@ -163,7 +163,7 @@ describe('flowVersionService.applyOperation - USE_AS_DRAFT', () => {
             flowVersion: currentDraft,
             userOperation: {
                 type: FlowOperationType.USE_AS_DRAFT,
-                request: { versionId: 'fv-prev' },
+                request: { versionId: 'fv-prev', head: { id: currentDraft.id, updated: currentDraft.updated } },
             },
         })
 
@@ -185,7 +185,7 @@ describe('flowVersionService.applyOperation - USE_AS_DRAFT', () => {
             flowVersion: currentDraft,
             userOperation: {
                 type: FlowOperationType.USE_AS_DRAFT,
-                request: { versionId: 'fv-prev' },
+                request: { versionId: 'fv-prev', head: { id: currentDraft.id, updated: currentDraft.updated } },
             },
         })
 
@@ -215,7 +215,7 @@ describe('flowVersionService.applyOperation - USE_AS_DRAFT', () => {
             flowVersion: currentDraft,
             userOperation: {
                 type: FlowOperationType.USE_AS_DRAFT,
-                request: { versionId: 'fv-prev' },
+                request: { versionId: 'fv-prev', head: { id: currentDraft.id, updated: currentDraft.updated } },
             },
         })
 

@@ -18,12 +18,13 @@ export const agent = createAction({
             const res = await fetch(new URL('v1/veritly/worker/agents', ctx.server.apiUrl.endsWith('/') ? ctx.server.apiUrl : `${ctx.server.apiUrl}/`), {
                 method: 'POST', redirect: 'error', signal: ctrl.signal,
                 headers: { authorization: `Bearer ${ctx.server.token}`, 'content-type': 'application/json' },
-                body: JSON.stringify({ step: ctx.step.name, slot: ctx.run.operationId, command }),
+                body: JSON.stringify({ step: ctx.step.name, slot: ctx.run.slot, command }),
             }).finally(() => clearTimeout(timer))
             if (!res.ok) throw new Error('AI could not finish. Check the owner’s access, workspace credits and linked chat, then retry.')
             return decodeRouteResponse('server', 'workflow_agent', res.status, await res.text())
         }
         const task = await call({ action: 'start', query: ctx.propsValue.query, prompt: ctx.propsValue.prompt })
+        await ctx.output.update({ data: task })
         const end = Date.now() + 300_000
         const wait = async (): Promise<typeof task> => {
             const state = await call({ action: 'read', id: task.id })

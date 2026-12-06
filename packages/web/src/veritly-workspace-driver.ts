@@ -7,6 +7,8 @@ import type {
 } from '@veritly/iframe';
 import { BehaviorSubject } from 'rxjs';
 
+import { queryClient } from '@/app/query-client';
+
 import type { VeritlyAutomationEditorProps } from './veritly-editor';
 
 type Save = {
@@ -26,6 +28,7 @@ export class ActivepiecesWorkspaceDriver
   >(undefined);
   readonly #theme = new BehaviorSubject<'light' | 'dark'>('light');
   readonly #visible = new BehaviorSubject(false);
+  readonly #epoch = new BehaviorSubject(0);
   #save: Save | undefined;
   #ready: PromiseWithResolvers<void> | undefined;
 
@@ -37,6 +40,11 @@ export class ActivepiecesWorkspaceDriver
   readonly current = () => this.#current.value;
   readonly theme = () => this.#theme.value;
   readonly visible = () => this.#visible.value;
+  readonly epoch = () => this.#epoch.value;
+  readonly changes = (watch: VoidFunction) => {
+    const sub = this.#epoch.subscribe(watch);
+    return () => sub.unsubscribe();
+  };
   readonly listen = (watch: VoidFunction) => {
     const sub = this.#visible.subscribe(watch);
     return () => sub.unsubscribe();
@@ -71,6 +79,18 @@ export class ActivepiecesWorkspaceDriver
   }
 
   async invoke(message: IframeInvoke) {
+    if (message.method === 'refresh') {
+      const current = this.#current.value;
+      if (!current || current.path !== message.path)
+        throw new Error('The flow changed. Reopen it.');
+      this.#ready = Promise.withResolvers<void>();
+      this.#save = undefined;
+      queryClient.removeQueries({
+        queryKey: ['veritly-flow', current.payload.flowId],
+      });
+      this.#epoch.next(this.#epoch.value + 1);
+      return this.#ready.promise;
+    }
     if (message.method !== 'appearance')
       throw new Error('Unknown flow editor operation');
     this.appearance(message.payload);

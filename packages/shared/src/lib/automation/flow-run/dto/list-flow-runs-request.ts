@@ -12,6 +12,8 @@ export const ListFlowRunsRequestQuery = z.object({
     createdAfter: z.string().optional(),
     createdBefore: z.string().optional(),
     projectId: ApId,
+    attemptRoot: ApId.optional(),
+    rootsOnly: OptionalBooleanFromQuery,
     failedStepName: z.string().optional(),
     failedStepMessage: z.string().optional(),
     flowRunIds: OptionalArrayFromQuery(ApId),

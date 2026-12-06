@@ -39,6 +39,8 @@ export const flowRunController: FastifyPluginAsyncZod = async (app) => {
         return flowRunService(request.log).list({
             projectId: request.query.projectId,
             flowId: request.query.flowId,
+            attemptRoot: request.query.attemptRoot,
+            rootsOnly: request.query.rootsOnly,
             tags: request.query.tags,
             status: request.query.status,
             failedStepName: request.query.failedStepName,

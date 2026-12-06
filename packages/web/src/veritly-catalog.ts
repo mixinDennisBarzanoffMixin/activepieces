@@ -28,11 +28,20 @@ async function read(props: {
   project: string;
   url: string;
   signal?: AbortSignal;
+  method?: 'POST';
+  body?: unknown;
 }) {
   const res = await fetch(props.url, {
     credentials: 'include',
     signal: props.signal,
-    headers: { 'x-veritly-project-id': props.project },
+    method: props.method,
+    headers: {
+      'x-veritly-project-id': props.project,
+      ...(props.body === undefined
+        ? {}
+        : { 'content-type': 'application/json' }),
+    },
+    ...(props.body === undefined ? {} : { body: JSON.stringify(props.body) }),
   });
   if (!res.ok)
     throw new Error(
@@ -42,6 +51,46 @@ async function read(props: {
 }
 
 export const catalog = {
+  async sheets(props: {
+    project: string;
+    base: string;
+    file: string;
+    revision: number;
+    signal: AbortSignal;
+  }) {
+    const url = `${props.base.replace(/\/+$/, '')}/office-api/sheet-views`;
+    const session = z.object({ id: z.string() }).parse(
+      await read({
+        ...props,
+        url,
+        method: 'POST',
+        body: { file: props.file, revision: props.revision },
+      }),
+    );
+    try {
+      return z
+        .object({
+          result: z.object({
+            sheets: z.array(z.object({ id: z.string(), name: z.string() })),
+          }),
+        })
+        .parse(
+          await read({
+            ...props,
+            url: `${url}/${encodeURIComponent(session.id)}/commands`,
+            method: 'POST',
+            body: { command: 'open' },
+          }),
+        ).result.sheets;
+    } finally {
+      await read({
+        project: props.project,
+        url: `${url}/${encodeURIComponent(session.id)}/close`,
+        method: 'POST',
+        signal: AbortSignal.timeout(3000),
+      });
+    }
+  },
   async models(props: { project: string; base: string; signal?: AbortSignal }) {
     return modelpage
       .parse(

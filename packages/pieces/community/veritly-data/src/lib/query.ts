@@ -21,7 +21,7 @@ export const query = createAction({
             signal: ctrl.signal,
             body: JSON.stringify({
                 step: ctx.step.name,
-                slot: ctx.run.operationId,
+                slot: ctx.run.slot,
                 command: { action: 'query', query: { model: ctx.propsValue.model, revision: ctx.propsValue.revision, measures: ctx.propsValue.measures, dimensions: ctx.propsValue.dimensions === undefined ? [] : ctx.propsValue.dimensions } },
             }),
         }).finally(() => clearTimeout(timer))

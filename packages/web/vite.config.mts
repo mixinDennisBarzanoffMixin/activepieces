@@ -130,14 +130,18 @@ export default defineConfig(({ command, mode }) => {
         '@codemirror/commands',
       ],
       alias: {
+        '@veritly/contracts': path.resolve(
+          __dirname,
+          '../../../veritly-contracts/typescript/src'
+        ),
         '@': path.resolve(__dirname, './src'),
         '@activepieces/shared': path.resolve(
           __dirname,
-          '../../packages/shared/src',
+          '../../packages/shared/src'
         ),
         '@activepieces/pieces-framework': path.resolve(
           __dirname,
-          '../../packages/pieces/framework/src/index.ts',
+          '../../packages/pieces/framework/src/index.ts'
         ),
       },
     },
@@ -146,7 +150,7 @@ export default defineConfig(({ command, mode }) => {
         name: 'workspace-dependencies',
         async handleHotUpdate(ctx) {
           const roots = ['shared', 'pieces/framework'].map(
-            (dir) => path.resolve(__dirname, '..', dir, 'src') + path.sep,
+            (dir) => path.resolve(__dirname, '..', dir, 'src') + path.sep
           );
           if (!roots.some((root) => ctx.file.startsWith(root))) return;
           // Prebundled workspace sources need a fresh optimizer cache too.
@@ -172,11 +176,11 @@ export default defineConfig(({ command, mode }) => {
           path.resolve(__dirname, '../../packages/shared/tsconfig.json'),
           path.resolve(
             __dirname,
-            '../../packages/server/utils/tsconfig.lib.json',
+            '../../packages/server/utils/tsconfig.lib.json'
           ),
           path.resolve(
             __dirname,
-            '../../packages/pieces/framework/tsconfig.json',
+            '../../packages/pieces/framework/tsconfig.json'
           ),
           path.resolve(__dirname, '../../packages/pieces/common/tsconfig.json'),
         ],

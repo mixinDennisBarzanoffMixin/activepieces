@@ -7,7 +7,6 @@ import { denied } from './authority'
 import { binding } from './binding'
 import {
     getVeritlyContext,
-    getVeritlyProject,
     getVeritlySessionResponse,
     resolveVeritlySession,
 } from './veritly-auth'
@@ -15,9 +14,9 @@ import { writer } from './veritly-writer'
 
 const ErrorResponse = z.object({ error: z.string() })
 const Automation = z.object({ path: z.string(), flowId: z.string(), displayName: z.string() })
-const Automations = z.object({ automations: z.array(Automation) })
+const Automations = z.object({ automations: z.array(Automation.extend({ editable: z.boolean() })) })
 async function listing(input: { project: string, log: Parameters<typeof flowService>[0], cursor?: string }): Promise<PopulatedFlow[]> {
-    const page = await flowService(input.log).list({ projectIds: [input.project], versionState: FlowVersionState.DRAFT, includeTriggerSource: false, limit: 100, cursor: input.cursor })
+    const page = await flowService(input.log).list({ projectIds: [input.project], versionState: FlowVersionState.DRAFT, includeTriggerSource: false, limit: 100, cursorRequest: input.cursor })
     return [...page.data, ...(page.next ? await listing({ ...input, cursor: page.next }) : [])]
 }
 
@@ -52,11 +51,12 @@ export const veritlyAutomationController: FastifyPluginAsyncZod = async (app) =>
 
         const veritlyProjectId = session.user.projectId
 
-        const project = await getVeritlyProject({
+        const ctx = await getVeritlyContext({
             log: request.log,
             user: session.user,
             veritlyProjectId,
         })
+        const project = ctx.project
         const flows = await listing({ project: project.id, log: request.log })
         const automations = flows
             .map((flow) => {
@@ -66,9 +66,10 @@ export const veritlyAutomationController: FastifyPluginAsyncZod = async (app) =>
                     path,
                     flowId: flow.id,
                     displayName: flow.version.displayName,
+                    editable: flow.ownerId === ctx.user.id,
                 }
             })
-            .filter((item): item is z.infer<typeof Automation> => Boolean(item))
+            .filter((item): item is z.infer<typeof Automation> & { editable: boolean } => Boolean(item))
 
         return { automations }
     })
@@ -161,6 +162,7 @@ export const veritlyAutomationController: FastifyPluginAsyncZod = async (app) =>
                     metadata: {
                         ...flow.metadata,
                         veritly: {
+                            ...z.record(z.string(), z.unknown()).parse(flow.metadata?.veritly),
                             path: request.body.path,
                             projectId: scope,
                             creatorUserId: creator(flow.metadata),

@@ -10,6 +10,11 @@ export const summary = createAction({
         file: Property.ShortText({ displayName: 'Workbook ID', required: true }),
         sheet: Property.ShortText({ displayName: 'Worksheet', required: true }),
         cell: Property.ShortText({ displayName: 'Cell', required: true, defaultValue: 'A1' }),
+        mode: Property.StaticDropdown({ displayName: 'Write mode', required: true, defaultValue: 'replace', options: { options: [
+            { label: 'Replace cell text', value: 'replace' },
+            { label: 'Append to cell text', value: 'append_text' },
+        ] } }),
+        revision: Property.Number({ displayName: 'Expected revision (optional)', required: false }),
     },
     async run(ctx) {
         const ctrl = new AbortController()
@@ -18,8 +23,8 @@ export const summary = createAction({
             method: 'POST', redirect: 'error', signal: ctrl.signal,
             headers: { authorization: `Bearer ${ctx.server.token}`, 'content-type': 'application/json' },
             body: JSON.stringify({
-                step: ctx.step.name, slot: ctx.run.operationId, agent: ctx.propsValue.agent,
-                target: { file: ctx.propsValue.file, sheet: ctx.propsValue.sheet, cell: ctx.propsValue.cell },
+                step: ctx.step.name, slot: ctx.run.slot, agent: ctx.propsValue.agent,
+                target: { file: ctx.propsValue.file, sheet: ctx.propsValue.sheet, cell: ctx.propsValue.cell, mode: ctx.propsValue.mode, revision: ctx.propsValue.revision === undefined ? null : ctx.propsValue.revision },
             }),
         }).finally(() => clearTimeout(timer))
         if (!res.ok) throw new Error('Check the workbook, worksheet and cell settings. Review the Sheet result before retrying an interrupted write.')

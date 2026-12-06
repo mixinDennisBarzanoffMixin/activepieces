@@ -191,6 +191,7 @@ export type WaitForWaitpointHook = (waitpointId: string) => void;
 export type RunContext = {
   id: FlowRunId;
   operationId: string;
+  slot: string;
   stop: StopHook;
   /** @deprecated Use createWaitpoint + waitForWaitpoint instead */
   pause?: PauseHook;

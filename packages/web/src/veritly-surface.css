@@ -14,17 +14,62 @@
   --flow-blue: #356ae6;
   --flow-muted: var(--muted-foreground);
 }
-.flow-canvas { background-color: light-dark(#fafbfc, #11171f); }
-.flow-node.flow-decision { height:96px; border:0; background:transparent; box-shadow:none; }
-.flow-outline { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; overflow:visible; }
-.flow-outline path { fill:var(--background); stroke:var(--flow-line); stroke-width:1; }
-.flow-decision.selected .flow-outline path { stroke:var(--flow-blue); stroke-width:2; }
-.flow-decision .flow-node-body { position:relative; flex-direction:column; justify-content:center; text-align:center; gap:4px; padding:12px 48px; }
-.flow-decision .flow-overflow { position:absolute; right:-28px; top:36px; }
-.flow-receipt { padding: 8px 12px; border-top: 1px solid var(--flow-line); font-size: 12px; color: var(--flow-muted); }
-.flow-receipt a { color: light-dark(#356ae6, #83a8ff); text-decoration: underline; }
-.flow-surface .status-succeeded { color: light-dark(#16877b, #70cbb6); }
-.flow-surface :is(.flow-error,.flow-failure,.status-failed,.status-internal_error) { color: light-dark(#c74646, #ff9292); }
+.flow-canvas {
+  background-color: light-dark(#fafbfc, #11171f);
+}
+.flow-node.flow-decision {
+  height: 96px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.flow-outline {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+}
+.flow-outline path {
+  fill: var(--background);
+  stroke: var(--flow-line);
+  stroke-width: 1;
+}
+.flow-decision.selected .flow-outline path {
+  stroke: var(--flow-blue);
+  stroke-width: 2;
+}
+.flow-decision .flow-node-body {
+  position: relative;
+  flex-direction: column;
+  justify-content: center;
+  text-align: center;
+  gap: 4px;
+  padding: 12px 48px;
+}
+.flow-decision .flow-overflow {
+  position: absolute;
+  right: -28px;
+  top: 36px;
+}
+.flow-receipt {
+  padding: 8px 12px;
+  border-top: 1px solid var(--flow-line);
+  font-size: 12px;
+  color: var(--flow-muted);
+}
+.flow-receipt a {
+  color: light-dark(#356ae6, #83a8ff);
+  text-decoration: underline;
+}
+.flow-surface .status-succeeded {
+  color: light-dark(#16877b, #70cbb6);
+}
+.flow-surface
+  :is(.flow-error, .flow-failure, .status-failed, .status-internal_error) {
+  color: light-dark(#c74646, #ff9292);
+}
 .flow-surface button,
 .flow-surface input,
 .flow-surface select,
@@ -441,6 +486,7 @@
   list-style: none;
 }
 .flow-timeline li {
+  --flow-dot: var(--flow-muted);
   position: relative;
   border: 1px solid var(--flow-line);
   border-radius: 6px;
@@ -449,13 +495,45 @@
 .flow-timeline li:before {
   content: '';
   position: absolute;
-  left: -25px;
-  top: 16px;
-  width: 8px;
-  height: 8px;
-  border: 1px solid var(--flow-line);
+  left: -29px;
+  top: 12px;
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--flow-dot);
   background: var(--background);
   border-radius: 50%;
+  box-shadow: 0 0 0 3px var(--background);
+}
+.flow-timeline li[data-status='SUCCEEDED'] {
+  --flow-dot: light-dark(#16877b, #70cbb6);
+}
+.flow-timeline li[data-status='RUNNING'] {
+  --flow-dot: light-dark(#356ae6, #83a8ff);
+}
+.flow-timeline li[data-status='PAUSED'] {
+  --flow-dot: light-dark(#a96a16, #edb45f);
+}
+.flow-timeline li[data-status='FAILED'] {
+  --flow-dot: light-dark(#c74646, #ff9292);
+}
+.flow-timeline li[data-status='SUCCEEDED']:before {
+  background: var(--flow-dot);
+}
+.flow-preview {
+  display: grid;
+  gap: 8px;
+  overflow-x: auto;
+}
+.flow-preview table {
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.flow-preview :is(th, td) {
+  text-align: left;
+  padding: 6px;
+  border-bottom: 1px solid var(--flow-line);
+  max-width: 240px;
+  overflow-wrap: anywhere;
 }
 .flow-step-heading {
   display: flex;
@@ -500,6 +578,21 @@
     transform: rotate(360deg);
   }
 }
+.flow-tools {
+  margin-top: 8px;
+  color: var(--flow-muted);
+}
+.flow-tool {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 28px;
+  font-size: 12px;
+}
+.flow-tool > :first-child {
+  flex: 1;
+}
+
 @media (max-width: 850px) {
   .flow-run-list {
     display: none;

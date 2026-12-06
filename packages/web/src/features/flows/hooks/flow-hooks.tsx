@@ -206,10 +206,12 @@ export const flowHooks = {
       { flowId: string; versionId: string }
     >({
       mutationFn: async ({ flowId, versionId }) => {
+        const head = (await flowsApi.get(flowId)).version;
         const result = await flowsApi.update(flowId, {
           type: FlowOperationType.USE_AS_DRAFT,
           request: {
             versionId,
+            head: { id: head.id, updated: head.updated },
           },
         });
         return result;
