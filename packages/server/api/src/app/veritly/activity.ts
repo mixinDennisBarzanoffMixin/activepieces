@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { EnginePrincipal, FlowActionType, flowStructureUtil } from '@activepieces/shared'
+import { EnginePrincipal, FlowActionType, flowStructureUtil, FlowTriggerType } from '@activepieces/shared'
 import { strict } from '@veritly/contracts/zod'
 import { FastifyRequest } from 'fastify'
 import { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
@@ -18,8 +18,15 @@ const body = z.object({
 const agent = body.extend({ command: strict.WorkflowAgentCommand })
 const sheet = body.omit({ command: true }).extend({ agent: z.string().min(1), target: strict.WorkflowSheet })
 const data = '@activepieces/piece-veritly-data'
+const threshold = z.object({ step: z.string().min(1).max(128), testing: z.boolean(), query: strict.WorkflowQuery, above: z.boolean(), value: z.number().finite() }).strict()
 
 export const activities: FastifyPluginAsyncZod = async (app) => {
+    app.post('/worker/thresholds', {
+        config: { security: securityAccess.engine() },
+        schema: { body: threshold, response: { 200: strict.WorkflowThresholdReceipt } },
+    }, async (request) => {
+        return binding(request.log).threshold({ ...await scope(request, request.body.step, 'threshold', data, true), ...request.body })
+    })
     app.post('/worker/activities', {
         config: { security: securityAccess.engine() },
         schema: { body, response: { 200: strict.WorkflowActivityReceipt } },
@@ -40,16 +47,19 @@ export const activities: FastifyPluginAsyncZod = async (app) => {
     })
 }
 
-async function scope(request: FastifyRequest, name: string, action: string, piece: string) {
+async function scope(request: FastifyRequest, name: string, action: string, piece: string, trigger = false) {
     const principal = Reflect.get(request, 'principal') as EnginePrincipal
     if (principal.scope.kind !== 'flow') return denied()
     const flow = await flowService(request.log).getOneOrThrow({ id: principal.scope.flowId, projectId: principal.projectId })
     const version = await flowVersionService(request.log).getOneOrThrow(principal.scope.flowVersionId)
     if (version.flowId !== flow.id) return denied()
     const step = flowStructureUtil.getStep(name, version.trigger)
-    if (step?.type !== FlowActionType.PIECE || step.settings.pieceName !== piece || step.settings.actionName !== action) return denied()
+    const valid = step?.type === FlowActionType.PIECE
+        ? !trigger && step.settings.pieceName === piece && step.settings.actionName === action
+        : step?.type === FlowTriggerType.PIECE && trigger && step.settings.pieceName === piece && step.settings.triggerName === action
+    if (!valid) return denied()
     return {
-        flow: flow.id, project: principal.projectId, claim: principal.claim,
+        flow: flow.id, project: principal.projectId, version: version.id, claim: principal.claim,
         run: principal.scope.runId === undefined ? createHash('sha256').update(principal.id).digest('hex') : principal.scope.runId,
     }
 }

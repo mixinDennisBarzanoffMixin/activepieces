@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { safeHttp } from '@activepieces/server-utils'
-import { WorkflowActivityCommand, WorkflowAgentCommand, WorkflowOperation, WorkflowSheet } from '@veritly/contracts'
+import { WorkflowActivityCommand, WorkflowAgentCommand, WorkflowOperation, WorkflowQuery, WorkflowSheet } from '@veritly/contracts'
 import { decodeRouteResponse, routes } from '@veritly/contracts/client'
 import { FastifyBaseLogger } from 'fastify'
 import { z } from 'zod'
@@ -18,6 +18,12 @@ const repo = repoFactory(BindingEntity)
 const schema = z.object({ veritly: z.object({ projectId: z.string() }) })
 
 export const binding = (log: FastifyBaseLogger) => ({
+    async threshold(input: { flow: string, project: string, version: string, testing: boolean, run: string, step: string, claim: string, query: WorkflowQuery, above: boolean, value: number }) {
+        const token = await binding(log).permit({ ...input, operation: 'read' })
+        const project = schema.parse((await projectRepo().findOneByOrFail({ id: input.project })).metadata).veritly.projectId
+        const res = await call('workflow_threshold', project, undefined, { token, version: input.version, testing: input.testing, query: input.query, above: input.above, value: input.value })
+        return decodeRouteResponse('server', 'workflow_threshold', res.status, res.data)
+    },
     async sheet(input: { flow: string, project: string, run: string, step: string, claim: string, slot: string, agent: string, target: WorkflowSheet }) {
         const token = await binding(log).permit({ ...input, step: scope(input), operation: 'write' })
         const project = schema.parse((await projectRepo().findOneByOrFail({ id: input.project })).metadata).veritly.projectId
@@ -77,7 +83,7 @@ function scope(input: { step: string, slot: string }) {
     return createHash('sha256').update(JSON.stringify([input.step, input.slot])).digest('hex')
 }
 
-async function call(route: 'workflow_binding' | 'workflow_permit' | 'workflow_revoke' | 'workflow_activity' | 'workflow_agent' | 'workflow_sheet', project: string, token: string | undefined, body: unknown, flow = '') {
+async function call(route: 'workflow_binding' | 'workflow_permit' | 'workflow_revoke' | 'workflow_activity' | 'workflow_agent' | 'workflow_sheet' | 'workflow_threshold', project: string, token: string | undefined, body: unknown, flow = '') {
     const res = await safeHttp.axios.request({
         url: new URL(routes[route].path.replace('{project}', encodeURIComponent(project)).replace('{flow}', encodeURIComponent(flow)), edge()).toString(),
         method: route === 'workflow_revoke' ? 'DELETE' : 'POST',

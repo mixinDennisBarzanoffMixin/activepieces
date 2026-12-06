@@ -55,7 +55,7 @@ export const triggerHelper = {
                 id: constants.flowRunId,
             },
             step: {
-                name: triggerName,
+                name: trigger.name,
             },
             project: {
                 id: constants.projectId,
@@ -103,7 +103,7 @@ export const triggerHelper = {
                 engineToken: params.engineToken,
             }),
             step: {
-                name: triggerName,
+                name: params.flowVersion.trigger.name,
             },
             app: {
                 createListeners({ events, identifierKey, identifierValue }: Listener): void {
@@ -127,6 +127,7 @@ export const triggerHelper = {
                 flowVersionId: params.flowVersion.id,
             }),
             webhookUrl: params.webhookUrl,
+            testing: params.test,
             auth: processedInput[AUTHENTICATION_PROPERTY_NAME],
             propsValue: processedInput,
             payload: params.triggerPayload ?? {},

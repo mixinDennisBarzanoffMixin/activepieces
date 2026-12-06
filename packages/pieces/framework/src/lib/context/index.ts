@@ -79,6 +79,8 @@ type PollingTriggerHookContext<
   PieceAuth extends PieceAuthProperty | PieceAuthProperty[] | undefined,
   TriggerProps extends InputPropertyMap
 > = BaseContext<PieceAuth, TriggerProps> & {
+  server: ServerContext;
+  testing: boolean;
   setSchedule(schedule: { cronExpression: string; timezone?: string }): void;
 };
 
