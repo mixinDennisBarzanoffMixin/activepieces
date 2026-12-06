@@ -1,0 +1,650 @@
+import {
+  BranchCondition,
+  BranchExecutionType,
+  BranchOperator,
+  FlowAction,
+  FlowActionType,
+  FlowOperationType,
+  FlowTrigger,
+  FlowTriggerType,
+  FlowStatus,
+  RouterAction,
+  RouterActionSettingsWithValidation,
+  flowStructureUtil,
+} from '@activepieces/shared';
+import { useQuery } from '@tanstack/react-query';
+import { X } from 'lucide-react';
+import { useContext, useState } from 'react';
+
+import {
+  BuilderStateContext,
+  useBuilderStateContext,
+} from '@/app/builder/builder-hooks';
+import { PieceSelector } from '@/app/builder/pieces-selector';
+import { StepSettingsContainer } from '@/app/builder/step-settings';
+import { StepSettingsProvider } from '@/app/builder/step-settings/step-settings-context';
+import { flowsApi } from '@/features/flows';
+import { piecesApi, piecesHooks, formUtils } from '@/features/pieces';
+
+import { catalog } from './veritly-catalog';
+import { graph } from './veritly-graph';
+import { VeritlyHook } from './veritly-hook';
+import { ActivepiecesSave } from './veritly-save';
+
+function Community(props: { step: FlowAction | FlowTrigger }) {
+  const { pieceModel: piece } = piecesHooks.usePieceModelForStepSettings({
+    name: props.step.settings.pieceName,
+    version: props.step.settings.pieceVersion,
+    enabled:
+      props.step.type === FlowActionType.PIECE ||
+      props.step.type === FlowTriggerType.PIECE,
+  });
+  if (
+    (props.step.type === FlowActionType.PIECE ||
+      props.step.type === FlowTriggerType.PIECE) &&
+    !piece
+  )
+    return <p>Loading connector…</p>;
+  return (
+    <StepSettingsProvider
+      key={`${props.step.name}-${piece?.version}`}
+      selectedStep={props.step}
+      pieceModel={piece}
+    >
+      <StepSettingsContainer />
+    </StepSettingsProvider>
+  );
+}
+
+function Branch(props: { step: RouterAction; editable: boolean }) {
+  const apply = useBuilderStateContext((state) => state.applyOperation);
+  const branch = props.step.settings.branches[0];
+  if (
+    props.step.settings.branches.length !== 2 ||
+    branch.branchType !== BranchExecutionType.CONDITION ||
+    branch.conditions.length !== 1 ||
+    branch.conditions[0].length !== 1
+  )
+    return <Community step={props.step} />;
+  const condition = branch.conditions[0][0];
+  const update = (key: string, value: string) => {
+    const parsed = BranchCondition.parse({ ...condition, [key]: value });
+    const settings = {
+      ...props.step.settings,
+      branches: [
+        { ...branch, conditions: [[parsed]] },
+        props.step.settings.branches[1],
+      ],
+    };
+    apply({
+      type: FlowOperationType.UPDATE_ACTION,
+      request: {
+        ...props.step,
+        settings,
+        valid: RouterActionSettingsWithValidation.safeParse(settings).success,
+      },
+    });
+  };
+  return (
+    <fieldset disabled={!props.editable} className="flow-form">
+      <label className="flow-field">
+        Left operand
+        <input
+          value={condition.firstValue}
+          onChange={(event) => update('firstValue', event.target.value)}
+        />
+      </label>
+      <label className="flow-field">
+        Condition
+        <select
+          value={condition.operator}
+          onChange={(event) => update('operator', event.target.value)}
+        >
+          {Object.values(BranchOperator).map((value) => (
+            <option key={value} value={value}>
+              {value.toLowerCase().replaceAll('_', ' ')}
+            </option>
+          ))}
+        </select>
+      </label>
+      {'secondValue' in condition && (
+        <label className="flow-field">
+          Right operand
+          <input
+            value={condition.secondValue}
+            onChange={(event) => update('secondValue', event.target.value)}
+          />
+        </label>
+      )}
+      <p>
+        Yes follows the matching condition. No follows the other branch. Empty
+        branches end without running their actions.
+      </p>
+    </fieldset>
+  );
+}
+
+function Native(props: NativeProps) {
+  const store = useContext(BuilderStateContext);
+  if (!store) throw new Error('Missing flow store');
+  const [apply, flow, trigger] = useBuilderStateContext((state) => [
+    state.applyOperation,
+    state.flow,
+    state.flowVersion.trigger,
+  ]);
+  const [error, fail] = useState('');
+  const [busy, pending] = useState(false);
+  const step = props.step;
+  const { pieceModel: piece } = piecesHooks.usePieceModelForStepSettings({
+    name: step.settings.pieceName,
+    version: step.settings.pieceVersion,
+    enabled:
+      step.type === FlowActionType.PIECE || step.type === FlowTriggerType.PIECE,
+  });
+  const kind = graph.identity(step);
+  const input: Record<string, unknown> =
+    step.type === FlowTriggerType.PIECE || step.type === FlowActionType.PIECE
+      ? step.settings.input
+      : {};
+  const models = useQuery({
+    queryKey: ['veritly-models', props.project],
+    queryFn: ({ signal }) =>
+      catalog.models({
+        project: props.project,
+        base: props.services.data,
+        signal,
+      }),
+    enabled: kind === 'query_model' || kind === 'threshold',
+  });
+  const model = useQuery({
+    queryKey: ['veritly-model', props.project, input.model],
+    queryFn: ({ signal }) => {
+      if (typeof input.model !== 'string' || !input.model)
+        throw new Error('Choose a model');
+      return catalog.model({
+        project: props.project,
+        base: props.services.data,
+        id: input.model,
+        signal,
+      });
+    },
+    enabled:
+      (kind === 'query_model' || kind === 'threshold') && Boolean(input.model),
+  });
+  const files = useQuery({
+    queryKey: ['veritly-sheets', props.project],
+    queryFn: ({ signal }) =>
+      catalog.files({
+        project: props.project,
+        base: props.services.office,
+        signal,
+      }),
+    enabled: kind === 'sheet',
+  });
+  const update = (
+    key: string,
+    value: unknown,
+    fields: Record<string, unknown> = {},
+  ) => {
+    if (
+      step.type !== FlowTriggerType.PIECE &&
+      step.type !== FlowActionType.PIECE
+    )
+      return;
+    const settings = {
+      ...step.settings,
+      input: { ...input, ...fields, [key]: value },
+    };
+    if (!piece) {
+      fail('The connector is still loading. Try again.');
+      return;
+    }
+    const schema = formUtils.buildPieceSchema(
+      step.type,
+      (step.type === FlowActionType.PIECE
+        ? step.settings.actionName
+        : step.settings.triggerName) || '',
+      piece,
+    );
+    const valid = schema.safeParse({ ...step, settings }).success;
+    if (step.type === FlowTriggerType.PIECE)
+      apply({
+        type: FlowOperationType.UPDATE_TRIGGER,
+        request: { ...step, settings, valid },
+      });
+    if (step.type === FlowActionType.PIECE)
+      apply({
+        type: FlowOperationType.UPDATE_ACTION,
+        request: { ...step, settings, valid },
+      });
+  };
+  const change = async (target: string) => {
+    fail('');
+    const name =
+      target === 'schedule'
+        ? '@activepieces/piece-schedule'
+        : '@activepieces/piece-veritly-data';
+    const piece = await piecesApi.get({ name }).catch(() => undefined);
+    if (!piece) {
+      fail('Could not load trigger. Try again.');
+      return;
+    }
+    apply({
+      type: FlowOperationType.UPDATE_TRIGGER,
+      request: {
+        name: 'trigger',
+        displayName:
+          target === 'schedule'
+            ? 'Schedule'
+            : target === 'webhook'
+            ? 'Webhook'
+            : 'Threshold',
+        type: FlowTriggerType.PIECE,
+        valid: target !== 'threshold',
+        settings: {
+          pieceName: name,
+          pieceVersion: piece.version,
+          triggerName: target === 'schedule' ? 'cron_expression' : target,
+          propertySettings: {},
+          input:
+            target === 'schedule'
+              ? { cronExpression: '0 * * * *', timezone: 'UTC' }
+              : target === 'threshold'
+              ? {
+                  model: '',
+                  revision: 1,
+                  measure: '',
+                  above: true,
+                  value: 0,
+                  minutes: 5,
+                  timezone: 'UTC',
+                }
+              : {},
+        },
+      },
+    });
+  };
+  const field = (key: string, label: string, type = 'text') => (
+    <label className="flow-field" key={key}>
+      {label}
+      <input
+        type={type}
+        required
+        readOnly={key === 'revision'}
+        value={
+          typeof input[key] === 'string' || typeof input[key] === 'number'
+            ? input[key]
+            : ''
+        }
+        onChange={(event) =>
+          update(
+            key,
+            type === 'number' ? event.target.valueAsNumber : event.target.value,
+          )
+        }
+      />
+    </label>
+  );
+  const array = (
+    key: string,
+    label: string,
+    options: { id: string; name: string }[],
+  ) => (
+    <label className="flow-field">
+      {label}
+      <select
+        multiple
+        value={Array.isArray(input[key]) ? input[key] : []}
+        onChange={(event) =>
+          update(
+            key,
+            Array.from(event.target.selectedOptions).map(
+              (option) => option.value,
+            ),
+          )
+        }
+      >
+        {options.map((option) => (
+          <option key={option.id} value={option.id}>
+            {option.name}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+  const timezone = (
+    <label className="flow-field">
+      Time zone
+      <select
+        value={typeof input.timezone === 'string' ? input.timezone : 'UTC'}
+        onChange={(event) => update('timezone', event.target.value)}
+      >
+        {['UTC', ...Intl.supportedValuesOf('timeZone')].map((zone) => (
+          <option key={zone}>{zone}</option>
+        ))}
+      </select>
+    </label>
+  );
+  const receipt = (key: string, label: string, action: string) => (
+    <label className="flow-field">
+      {label}
+      <select
+        value={typeof input[key] === 'string' ? input[key] : ''}
+        onChange={(event) => update(key, event.target.value)}
+      >
+        <option value="">Choose a step</option>
+        {flowStructureUtil
+          .getAllSteps(trigger)
+          .filter(
+            (row) =>
+              row.type === FlowActionType.PIECE &&
+              row.settings.actionName === action,
+          )
+          .map((row) => (
+            <option key={row.name} value={`{{${row.name}.id}}`}>
+              {row.displayName}
+            </option>
+          ))}
+      </select>
+    </label>
+  );
+  return (
+    <fieldset disabled={!props.editable || busy} className="flow-form">
+      {step.name === 'trigger' && (
+        <div role="group" aria-label="Trigger type" className="flow-segments">
+          {['schedule', 'webhook', 'threshold'].map((target) => (
+            <button
+              key={target}
+              aria-pressed={kind === target}
+              onClick={() => void change(target)}
+            >
+              {target[0].toUpperCase() + target.slice(1)}
+            </button>
+          ))}
+        </div>
+      )}
+      {error && (
+        <p role="alert" className="flow-error">
+          {error}
+        </p>
+      )}
+      {step.name === 'trigger' && step.type !== FlowTriggerType.EMPTY && (
+        <label className="flow-check">
+          <input
+            type="checkbox"
+            checked={flow.status === 'ENABLED'}
+            onChange={(event) => {
+              const enabled = event.target.checked;
+              pending(true);
+              fail('');
+              void new ActivepiecesSave(store)
+                .flush()
+                .then(() =>
+                  enabled
+                    ? flowsApi.update(flow.id, {
+                        type: FlowOperationType.LOCK_AND_PUBLISH,
+                        request: { status: FlowStatus.ENABLED },
+                      })
+                    : flowsApi.update(flow.id, {
+                        type: FlowOperationType.CHANGE_STATUS,
+                        request: { status: FlowStatus.DISABLED },
+                      }),
+                )
+                .then((value) => {
+                  const state = store.getState();
+                  state.setFlow(value);
+                  state.setVersion(value.version, false);
+                  state.setReadOnly(!props.editable);
+                  state.selectStepByName(step.name);
+                })
+                .catch(() =>
+                  fail(
+                    'Could not change activation. Complete the step settings and try again.',
+                  ),
+                )
+                .finally(() => pending(false));
+            }}
+          />
+          {kind === 'schedule'
+            ? 'Run on schedule'
+            : kind === 'webhook'
+            ? 'Enable webhook'
+            : 'Watch threshold'}
+        </label>
+      )}
+      {kind === 'schedule' && step.type !== FlowTriggerType.EMPTY && (
+        <>
+          <label className="flow-field">
+            Every
+            <div className="flow-inline">
+              <input
+                type="number"
+                min="1"
+                max="60"
+                value={
+                  input.cronExpression === '0 * * * *'
+                    ? 60
+                    : typeof input.cronExpression === 'string'
+                    ? Number(input.cronExpression.match(/\*\/(\d+)/)?.[1])
+                    : typeof input.minutes === 'number'
+                    ? input.minutes
+                    : ''
+                }
+                onChange={(event) => {
+                  const minutes = event.target.valueAsNumber;
+                  if (
+                    !Number.isInteger(minutes) ||
+                    minutes < 1 ||
+                    minutes > 60
+                  ) {
+                    fail('Choose 1–60 minutes.');
+                    return;
+                  }
+                  fail('');
+                  update(
+                    'cronExpression',
+                    minutes === 60 ? '0 * * * *' : `*/${minutes} * * * *`,
+                  );
+                }}
+              />
+              <span>minutes</span>
+            </div>
+          </label>
+          {timezone}
+        </>
+      )}
+      {kind === 'webhook' && (
+        <>
+          <label className="flow-field">
+            Webhook URL
+            <input
+              readOnly
+              value={`${window.location.origin}/activepieces/hooks/${flow.id}`}
+            />
+          </label>
+          <VeritlyHook editable={props.editable} />
+          <p>Bearer key authentication · event IDs deduplicate deliveries.</p>
+        </>
+      )}
+      {(kind === 'query_model' || kind === 'threshold') && (
+        <>
+          <label className="flow-field">
+            Published model
+            <select
+              value={typeof input.model === 'string' ? input.model : ''}
+              onChange={(event) => {
+                const row = models.data?.find(
+                  (row) => row.model.id === event.target.value,
+                );
+                if (!row) return;
+                update('model', row.model.id, {
+                  revision: row.published_revision,
+                  measures: [],
+                  dimensions: [],
+                  measure: '',
+                });
+              }}
+            >
+              <option value="">Choose a published model</option>
+              {models.data?.map((row) => (
+                <option key={row.model.id} value={row.model.id}>
+                  {row.model.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {(models.isError || model.isError) && (
+            <p role="alert" className="flow-error">
+              The published model is unavailable. Check its source and your
+              access.{' '}
+              <button
+                onClick={() => {
+                  void models.refetch();
+                  void model.refetch();
+                }}
+              >
+                Try again
+              </button>
+            </p>
+          )}
+          {!models.isLoading && !models.isError && !models.data?.length && (
+            <p role="alert">
+              Publish a model in the Model tab, then refresh this list.
+            </p>
+          )}
+          {field('revision', 'Published revision', 'number')}
+          {kind === 'query_model' ? (
+            <>
+              {array('measures', 'Measures', model.data?.model.measures || [])}
+              {array('dimensions', 'Group by', model.data?.fields || [])}
+            </>
+          ) : (
+            <>
+              <label className="flow-field">
+                Measure
+                <select
+                  value={typeof input.measure === 'string' ? input.measure : ''}
+                  onChange={(event) => update('measure', event.target.value)}
+                >
+                  <option value="">Choose a measure</option>
+                  {model.data?.model.measures.map((row) => (
+                    <option key={row.id} value={row.id}>
+                      {row.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="flow-field">
+                Condition
+                <select
+                  value={String(input.above)}
+                  onChange={(event) =>
+                    update('above', event.target.value === 'true')
+                  }
+                >
+                  <option value="true">Above</option>
+                  <option value="false">Below</option>
+                </select>
+              </label>
+              {field('value', 'Threshold', 'number')}
+              {field('minutes', 'Check every (minutes)', 'number')}
+              {timezone}
+              <p>
+                Runs on a false-to-true crossing. Enabling starts a new
+                baseline; current matches do not fire.
+              </p>
+            </>
+          )}
+        </>
+      )}
+      {kind === 'ai_agent' && (
+        <>
+          {receipt('query', 'Model query', 'query_model')}
+          <label className="flow-field">
+            Instructions
+            <textarea
+              rows={6}
+              value={typeof input.prompt === 'string' ? input.prompt : ''}
+              onChange={(event) => update('prompt', event.target.value)}
+            />
+          </label>
+          <label className="flow-field">
+            Permitted tools
+            <input readOnly value="Originating owner’s workspace tools" />
+          </label>
+          <p>
+            Uses the originating owner’s permissions and workspace AI credits.
+          </p>
+        </>
+      )}
+      {kind === 'sheet' && (
+        <>
+          {receipt('agent', 'AI task', 'ai_agent')}
+          <label className="flow-field">
+            Workbook
+            <select
+              value={typeof input.file === 'string' ? input.file : ''}
+              onChange={(event) => update('file', event.target.value)}
+            >
+              <option value="">Choose a workbook</option>
+              {files.data?.map((row) => (
+                <option key={row.id} value={row.id}>
+                  {row.path}
+                </option>
+              ))}
+            </select>
+          </label>
+          {files.isError && (
+            <p role="alert">
+              Could not load workbooks.{' '}
+              <button onClick={() => void files.refetch()}>Try again</button>
+            </p>
+          )}
+          {field('sheet', 'Sheet')}
+          {field('cell', 'Starting cell')}
+          <label className="flow-field">
+            Write mode
+            <input readOnly value="Write AI result as literal cell text" />
+          </label>
+        </>
+      )}
+      {step.name === 'trigger' && (
+        <PieceSelector
+          id="trigger-community"
+          operation={{ type: FlowOperationType.UPDATE_TRIGGER }}
+        >
+          <button className="flow-secondary">Community trigger…</button>
+        </PieceSelector>
+      )}
+    </fieldset>
+  );
+}
+
+export function VeritlyInspector(props: NativeProps & { close: () => void }) {
+  const kind = graph.identity(props.step);
+  return (
+    <aside className="flow-inspector" aria-label="Step settings">
+      <header>
+        <graph.Glyph step={props.step} />
+        <strong>{props.step.displayName}</strong>
+        <button aria-label="Close inspector" onClick={props.close}>
+          <X size={16} />
+        </button>
+      </header>
+      {props.step.type === FlowActionType.ROUTER ? (
+        <Branch step={props.step} editable={props.editable} />
+      ) : kind === 'community' ? (
+        <Community step={props.step} />
+      ) : (
+        <Native key={props.step.name} {...props} />
+      )}
+    </aside>
+  );
+}
+
+type NativeProps = {
+  step: FlowAction | FlowTrigger;
+  editable: boolean;
+  project: string;
+  services: { data: string; office: string };
+};

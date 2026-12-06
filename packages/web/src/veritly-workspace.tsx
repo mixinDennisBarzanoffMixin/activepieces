@@ -17,6 +17,12 @@ type Props = {
 export default function VeritlyAutomationWorkspace(props: Props) {
   const [driver] = useState(() => new ActivepiecesWorkspaceDriver());
   const current = useSyncExternalStore(driver.subscribe, driver.current);
+  const theme = useSyncExternalStore(driver.observe, driver.theme);
+  const active = useSyncExternalStore(driver.listen, driver.visible);
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+    document.documentElement.style.colorScheme = theme;
+  }, [theme]);
 
   useEffect(() => {
     const bridge = new IframeChildBridge({
@@ -58,6 +64,7 @@ export default function VeritlyAutomationWorkspace(props: Props) {
   return (
     <VeritlyAutomationEditorRoot
       {...current.payload}
+      active={active}
       register={register}
       failed={failed}
     />

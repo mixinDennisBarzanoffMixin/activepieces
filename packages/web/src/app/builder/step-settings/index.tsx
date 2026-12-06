@@ -14,6 +14,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useForm, Resolver } from 'react-hook-form';
 
 import { useBuilderStateContext } from '@/app/builder/builder-hooks';
+import { useEmbedding } from '@/components/providers/embed-provider';
 import { Form } from '@/components/ui/form';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import {
@@ -47,6 +48,7 @@ import { useStepSettingsContext } from './step-settings-context';
 import { UpdatePieceVersionDialog } from './update-piece-version-dialog/update-piece-version-dialog';
 
 const StepSettingsContainer = () => {
+  const { embedState } = useEmbedding();
   const { selectedStep, pieceModel, formSchema } = useStepSettingsContext();
   const { project } = projectCollectionUtils.useCurrentProject();
   const [
@@ -170,7 +172,9 @@ const StepSettingsContainer = () => {
     form.trigger();
   }, []);
 
-  const showTestPanel = showGenerateSampleData || showStepInputOutFromRun;
+  const showTestPanel =
+    !embedState.isEmbedded &&
+    (showGenerateSampleData || showStepInputOutFromRun);
 
   const settingsForm = (
     <ScrollArea className="h-full">
@@ -241,6 +245,7 @@ const StepSettingsContainer = () => {
         className="w-full h-full flex flex-col"
       >
         <div
+          hidden={embedState.isEmbedded}
           ref={sidebarHeaderContainerRef}
           className="relative z-10 bg-background"
         >

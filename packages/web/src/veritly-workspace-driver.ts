@@ -2,6 +2,8 @@ import type {
   IframeChildDriver,
   IframeFlush,
   IframeOpen,
+  IframeInvoke,
+  IframeVisibility,
 } from '@veritly/iframe';
 import { BehaviorSubject } from 'rxjs';
 
@@ -22,6 +24,8 @@ export class ActivepiecesWorkspaceDriver
   readonly #current = new BehaviorSubject<
     IframeOpen<VeritlyAutomationEditorProps> | undefined
   >(undefined);
+  readonly #theme = new BehaviorSubject<'light' | 'dark'>('light');
+  readonly #visible = new BehaviorSubject(false);
   #save: Save | undefined;
   #ready: PromiseWithResolvers<void> | undefined;
 
@@ -31,9 +35,21 @@ export class ActivepiecesWorkspaceDriver
   };
 
   readonly current = () => this.#current.value;
+  readonly theme = () => this.#theme.value;
+  readonly visible = () => this.#visible.value;
+  readonly listen = (watch: VoidFunction) => {
+    const sub = this.#visible.subscribe(watch);
+    return () => sub.unsubscribe();
+  };
+  readonly observe = (watch: VoidFunction) => {
+    const sub = this.#theme.subscribe(watch);
+    return () => sub.unsubscribe();
+  };
 
   open(message: IframeOpen<VeritlyAutomationEditorProps>) {
     this.#validate(message.payload);
+    this.appearance(message.payload.theme);
+    this.#visible.next(true);
     this.#ready?.reject(
       new Error(
         `Automation ${this.#current.value?.path} was replaced before it loaded`,
@@ -52,6 +68,23 @@ export class ActivepiecesWorkspaceDriver
       );
     }
     await this.#save.run();
+  }
+
+  async invoke(message: IframeInvoke) {
+    if (message.method !== 'appearance')
+      throw new Error('Unknown flow editor operation');
+    this.appearance(message.payload);
+  }
+
+  visibility(message: IframeVisibility) {
+    if (message.path !== this.#current.value?.path) return;
+    this.#visible.next(message.visible);
+  }
+
+  private appearance(theme: unknown) {
+    if (theme !== 'light' && theme !== 'dark')
+      throw new Error('Invalid flow editor appearance');
+    this.#theme.next(theme);
   }
 
   register(
@@ -81,7 +114,7 @@ export class ActivepiecesWorkspaceDriver
     this.#ready = undefined;
     this.#save = undefined;
     this.#current.next(undefined);
-    this.#current.complete();
+    this.#visible.next(false);
   }
 
   #validate(value: unknown): asserts value is VeritlyAutomationEditorProps {

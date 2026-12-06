@@ -93,11 +93,9 @@ function Access(props: { id: string; close: () => void }) {
           </DialogDescription>
         </DialogHeader>
         <Details url={url} secret={key} copy={copy} />
-        <pre className="overflow-auto rounded bg-muted p-3 text-xs">
-          {
-            'POST URL\nAuthorization: Bearer KEY\nContent-Type: application/json\n\n{"event":"unique-event-id"}'
-          }
-        </pre>
+        <p className="text-sm text-muted-foreground">
+          Include a unique event ID with each authenticated delivery.
+        </p>
         <Button loading={busy} onClick={issue}>
           {key ? 'Rotate key' : 'Issue new key'}
         </Button>
@@ -129,7 +127,7 @@ export function VeritlyHook(props: { editable: boolean }) {
   return (
     <>
       <Button size="sm" variant="outline" onClick={() => show(true)}>
-        Webhook access
+        Manage webhook key
       </Button>
       {open && <Access key={flow.id} id={flow.id} close={() => show(false)} />}
     </>

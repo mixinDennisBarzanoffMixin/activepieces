@@ -9,9 +9,31 @@ const open = codec.open('activepieces:test', 1, 'flows/test.auto', {
   projectId: 'project',
   path: 'flows/test.auto',
   name: 'Test',
+  services: { data: 'https://data.test', office: 'https://office.test' },
+  theme: 'light' as const,
+  people: {},
 });
 
 describe('ActivepiecesWorkspaceDriver', () => {
+  it('pauses hidden views and ignores a different file without cancelling execution', async () => {
+    const driver = new ActivepiecesWorkspaceDriver();
+    const pending = driver.open(open);
+    driver.register(open, async () => {});
+    await pending;
+    expect(driver.visible()).toBe(true);
+    driver.visibility(codec.visibility(open.frame, 2, 'other.auto', false));
+    expect(driver.visible()).toBe(true);
+    driver.visibility(codec.visibility(open.frame, 2, open.path, false));
+    expect(driver.visible()).toBe(false);
+    driver.visibility(codec.visibility(open.frame, 2, open.path, true));
+    expect(driver.visible()).toBe(true);
+    driver.dispose();
+    const reopened = driver.open(open);
+    driver.register(open, async () => {});
+    await reopened;
+    expect(driver.current()?.path).toBe(open.path);
+    driver.dispose();
+  });
   it('rejects an opening editor when the service request fails', async () => {
     const driver = new ActivepiecesWorkspaceDriver();
     const pending = driver.open(open);

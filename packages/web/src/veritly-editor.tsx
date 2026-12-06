@@ -13,7 +13,6 @@ import { jwtDecode } from 'jwt-decode';
 import React, { StrictMode, useContext, useEffect, useState } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 
-import { BuilderPage } from '@/app/builder';
 import { BuilderStateContext } from '@/app/builder/builder-hooks';
 import { BuilderStateProvider } from '@/app/builder/state/builder-state-provider';
 import { queryClient } from '@/app/query-client';
@@ -31,17 +30,21 @@ import { useAuthorization } from '@/hooks/authorization-hooks';
 import { api, setVeritlyProjectId } from '@/lib/api';
 import { authenticationSession } from '@/lib/authentication-session';
 
-import { VeritlyRuns } from './veritly-runs';
 import { ActivepiecesSave } from './veritly-save';
+import { VeritlySurface } from './veritly-surface';
 
 export type VeritlyAutomationEditorProps = {
   flowId: string;
   path: string;
   name?: string;
   projectId: string;
+  services: { data: string; office: string };
+  theme: 'light' | 'dark';
+  people: Record<string, string>;
 };
 
 type RootProps = VeritlyAutomationEditorProps & {
+  active: boolean;
   register: (flush: (() => Promise<void>) | undefined) => void;
   failed: (error: Error) => void;
 };
@@ -136,12 +139,13 @@ function VeritlyAutomationEditor(props: RootProps) {
         inputSampleData={input.data ?? {}}
       >
         <VeritlyFlush register={props.register} enabled={!readonly} />
-        <div className="flex h-full min-h-0 flex-col">
-          <VeritlyRuns editable={!readonly} />
-          <div className="min-h-0 flex-1">
-            <BuilderPage />
-          </div>
-        </div>
+        <VeritlySurface
+          active={props.active}
+          people={props.people}
+          editable={!readonly}
+          project={props.projectId}
+          services={props.services}
+        />
       </BuilderStateProvider>
     </ReactFlowProvider>
   );
