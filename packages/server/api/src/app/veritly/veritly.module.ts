@@ -5,6 +5,7 @@ import { activities } from './activity'
 import { audit } from './audit'
 import { ingress } from './ingress/controller'
 import { ingressOutbox } from './ingress/enqueue'
+import { lifecycle } from './lifecycle'
 import { officeLease } from './office/office-inbox-service'
 import { officeOutbox } from './office/office-outbox'
 import { officeRegistrationCleanup } from './office/office-registration-cleanup'
@@ -16,6 +17,7 @@ import { veritlyOfficeController } from './veritly-office.controller'
 
 export const veritlyModule: FastifyPluginAsyncZod = async (app) => {
     await app.register(projects)
+    await app.register(lifecycle, { prefix: '/v1/veritly' })
     await app.register(activities, { prefix: '/v1/veritly' })
     await app.register(questions, { prefix: '/v1/veritly' })
     await app.register(ingress, { prefix: '/v1/veritly' })

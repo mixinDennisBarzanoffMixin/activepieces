@@ -17,7 +17,7 @@ import * as identities from './identity'
 import { membership } from './membership'
 import { HeaderRequest, headers } from './veritly-header'
 import { isWorkosToken } from './veritly-token'
-import { verifyWorkos, WorkosAuthError } from './veritly-workos-auth'
+import { projectAccess, verifyWorkos, WorkosAuthError } from './veritly-workos-auth'
 
 export async function resolveVeritlySession(params: ResolveSessionParams) {
     try {
@@ -40,6 +40,7 @@ export async function resolveVeritlySession(params: ResolveSessionParams) {
                 tenantId: auth.access.tenant_id,
                 projectId: auth.access.project_id,
                 role: auth.access.role,
+                token: auth.token,
             },
         }
     }
@@ -139,6 +140,9 @@ export async function getVeritlyContext(params: GetContextParams) {
         key: `veritly:provision:${params.user.tenantId}`,
         timeoutInSeconds: 15,
         fn: async () => {
+            // Authorization must still hold after waiting for the lifecycle lock.
+            const access = await projectAccess({ token: params.user.token, project: params.veritlyProjectId })
+            if (access.tenant_id !== params.user.tenantId) throw new WorkosAuthError('project access is denied', 403)
             const identity = await identities.identity(params.user)
             const platform = await identities.platform(params.log)
             const user = await identities.user({
@@ -257,6 +261,7 @@ type GetProjectParams = {
 }
 
 type VeritlyUser = {
+    token: string
     id: string
     tenantId: string
     projectId: string
