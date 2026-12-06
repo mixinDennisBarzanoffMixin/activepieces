@@ -36,7 +36,7 @@ for (const file of files) {
     if (!await source.exists()) continue
     if (forbidden(file)) hits.push(`${file}: enterprise path`)
     if (/\.[cm]?[jt]sx?$/.test(file)) imports(file, await source.text())
-    if (!['package.json', 'turbo.json'].includes(path.basename(file)) && !/^tsconfig.*\.json$/.test(path.basename(file))) continue
+    if (!['package.json', 'turbo.json', 'bun.lock'].includes(path.basename(file)) && !/^tsconfig.*\.json$/.test(path.basename(file))) continue
     const parsed = ts.parseConfigFileTextToJson(file, await source.text())
     if (parsed.error) throw new Error(`Cannot inspect ${file}`)
     function inspect(value: unknown) {

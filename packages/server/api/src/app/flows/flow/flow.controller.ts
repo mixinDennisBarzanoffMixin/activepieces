@@ -26,6 +26,7 @@ import { securityAccess } from '../../core/security/authorization/fastify-securi
 import { applicationEvents } from '../../helper/application-events'
 import { userService } from '../../user/user-service'
 import { membership } from '../../veritly/membership'
+import { flowMutation } from '../../veritly/ownership'
 import { migrateFlowVersionTemplate } from '../flow-version/migrations'
 import { FlowEntity } from './flow.entity'
 import { flowService } from './flow.service'
@@ -34,6 +35,7 @@ const DEFAULT_PAGE_SIZE = 10
 
 export const flowController: FastifyPluginAsyncZod = async (app) => {
     app.addHook('preSerialization', entitiesMustBeOwnedByCurrentProject)
+    app.addHook('preHandler', flowMutation)
     app.post('/', CreateFlowRequestOptions, async (request, reply) => {
         const newFlow = await flowService(request.log).create({
             projectId: request.projectId,

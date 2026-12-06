@@ -7,8 +7,9 @@ import { commonProperties } from './database-connection'
 import { Community1794500000000 } from './migration/postgres/1794500000000-Community'
 import { AddVeritlyOfficeInbox1795000000000 } from './migration/postgres/1795000000000-AddVeritlyOfficeInbox'
 import { Membership1796000000000 } from './migration/postgres/1796000000000-Membership'
+import { Bindings1797000000000 } from './migration/postgres/1797000000000-Bindings'
 
-export const getMigrations = () => [Community1794500000000, AddVeritlyOfficeInbox1795000000000, Membership1796000000000]
+export const getMigrations = () => [Community1794500000000, AddVeritlyOfficeInbox1795000000000, Membership1796000000000, Bindings1797000000000]
 
 export const createPostgresDataSource = (): DataSource => {
     const config = {

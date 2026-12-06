@@ -5,6 +5,7 @@ import {
   AuthenticationResponse,
   isNil,
   PopulatedFlow,
+  Permission,
 } from '@activepieces/shared';
 import { QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { ReactFlowProvider } from '@xyflow/react';
@@ -28,6 +29,7 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import { flowsApi, sampleDataHooks } from '@/features/flows';
 import { api, setVeritlyProjectId } from '@/lib/api';
 import { authenticationSession } from '@/lib/authentication-session';
+import { useAuthorization } from '@/hooks/authorization-hooks';
 
 import { ActivepiecesSave } from './veritly-save';
 
@@ -43,12 +45,16 @@ type RootProps = VeritlyAutomationEditorProps & {
   failed: (error: Error) => void;
 };
 
-function VeritlyFlush(props: Pick<RootProps, 'register'>) {
+function VeritlyFlush(props: Pick<RootProps, 'register'> & { enabled: boolean }) {
   const store = useContext(BuilderStateContext);
   if (!store) throw new Error('Missing Activepieces builder store');
   const register = props.register;
 
   useEffect(() => {
+    if (!props.enabled) {
+      register(() => Promise.resolve());
+      return () => register(undefined);
+    }
     const save = new ActivepiecesSave(store);
     register(() => save.flush());
     window.addEventListener('beforeunload', save.protect);
@@ -56,12 +62,13 @@ function VeritlyFlush(props: Pick<RootProps, 'register'>) {
       window.removeEventListener('beforeunload', save.protect);
       register(undefined);
     };
-  }, [register, store]);
+  }, [register, store, props.enabled]);
 
   return null;
 }
 
 function VeritlyAutomationEditor(props: RootProps) {
+  const permissions = useAuthorization();
   useEffect(() => {
     setVeritlyProjectId(props.projectId);
   }, [props.projectId]);
@@ -87,7 +94,7 @@ function VeritlyAutomationEditor(props: RootProps) {
     if (flow.error) props.failed(flow.error);
   }, [flow.error, props.failed]);
 
-  if (flow.isLoading || sample.isLoading || input.isLoading) {
+  if (flow.isLoading || sample.isLoading || input.isLoading || permissions.isFetchingProjectRole) {
     return (
       <div className="bg-background flex h-full w-full items-center justify-center">
         <LoadingSpinner isLarge={true} />
@@ -106,18 +113,19 @@ function VeritlyAutomationEditor(props: RootProps) {
     );
   }
 
+  const readonly = flow.data.ownerId !== authenticationSession.getCurrentUserId() || !permissions.checkAccess(Permission.WRITE_FLOW);
   return (
     <ReactFlowProvider>
       <BuilderStateProvider
         flow={flow.data}
         flowVersion={flow.data.version}
-        readonly={false}
-        hideTestWidget={false}
+        readonly={readonly}
+        hideTestWidget={readonly}
         run={null}
         outputSampleData={sample.data ?? {}}
         inputSampleData={input.data ?? {}}
       >
-        <VeritlyFlush register={props.register} />
+        <VeritlyFlush register={props.register} enabled={!readonly} />
         <BuilderPage />
       </BuilderStateProvider>
     </ReactFlowProvider>

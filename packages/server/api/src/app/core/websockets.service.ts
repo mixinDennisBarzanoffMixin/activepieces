@@ -5,6 +5,7 @@ import { accessTokenManager } from '../authentication/lib/access-token-manager'
 import { rejectedPromiseHandler } from '../helper/promise-handler'
 import { app } from '../server'
 import { membership } from '../veritly/membership'
+import { socketLease, socketPrincipal } from '../veritly/socket'
 
 export type WebsocketListener<T, PR extends PrincipalType.USER | PrincipalType.WORKER> = (socket: Socket) => (data: T, principal: PrincipalForType<PR>, projectId: PR extends PrincipalType.USER ? string : null, callback?: (data: unknown) => void) => Promise<void>
 
@@ -30,6 +31,7 @@ export const websocketService = {
         switch (type) {
             case PrincipalType.USER: {
                 await validateProjectId({ userId: principal.id, projectId, log })
+                socketLease(socket, () => websocketService.verifyPrincipal(socket))
                 log.info({
                     message: 'User connected',
                     userId: principal.id,
@@ -58,21 +60,26 @@ export const websocketService = {
             }
         }
         for (const [event, handler] of Object.entries(listener[castedType])) {
-            socket.on(event, async (data, callback) => rejectedPromiseHandler(handler(socket)(data, principal, projectId, callback), log))
+            socket.on(event, async (data, callback) => rejectedPromiseHandler((async () => {
+                const current = await websocketService.verifyPrincipal(socket)
+                await handler(socket)(data, current, projectId, callback)
+            })(), log))
         }
         for (const handler of Object.values(listener[castedType][WebsocketServerEvent.CONNECT] ?? {})) {
             handler(socket)
         }
     },
     async onDisconnect(socket: Socket): Promise<void> {
-        const principal = await websocketService.verifyPrincipal(socket)
+        const principal = await accessTokenManager(app!.log).verifyPrincipal(socket.handshake.auth.token)
         const castedType = principal.type as keyof typeof listener
         for (const handler of Object.values(listener[castedType][WebsocketServerEvent.DISCONNECT] ?? {})) {
             handler(socket)
         }
     },
     async verifyPrincipal(socket: Socket): Promise<Principal> {
-        return accessTokenManager(app!.log).verifyPrincipal(socket.handshake.auth.token)
+        const principal = await accessTokenManager(app!.log).verifyPrincipal(socket.handshake.auth.token)
+        if (principal.type !== PrincipalType.USER) return principal
+        return socketPrincipal(socket, app!.log, principal)
     },
     addListener<T, PR extends PrincipalType.WORKER | PrincipalType.USER>(principalType: PR, event: WebsocketServerEvent, handler: WebsocketListener<T, PR>): void {
         switch (principalType) {

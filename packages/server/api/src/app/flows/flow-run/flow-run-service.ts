@@ -1,4 +1,5 @@
 import { apDayjs } from '@activepieces/server-utils'
+import { binding } from '../../veritly/binding'
 import {
     ActivepiecesError,
     apId,
@@ -563,6 +564,7 @@ async function filterFlowRunsAndApplyFilters(
 
 
 export async function addToQueue(params: AddToQueueParams, log: FastifyBaseLogger): Promise<FlowRun> {
+    await binding(log).permit({ flow: params.flowRun.flowId, project: params.flowRun.projectId, run: params.flowRun.id, step: 'dispatch', claim: 'dispatch', operation: 'dispatch' })
     const logsFileId = params.flowRun.logsFileId ?? apId()
 
     const traceContext: Record<string, string> = {}

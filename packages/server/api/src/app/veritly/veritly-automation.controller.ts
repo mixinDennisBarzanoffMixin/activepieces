@@ -3,6 +3,8 @@ import { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
 import { StatusCodes } from 'http-status-codes'
 import { z } from 'zod'
 import { flowService } from '../flows/flow/flow.service'
+import { denied } from './authority'
+import { binding } from './binding'
 import {
     getVeritlyContext,
     getVeritlyProject,
@@ -106,6 +108,7 @@ export const veritlyAutomationController: FastifyPluginAsyncZod = async (app) =>
             includeTriggerSource: false,
         })
         const existing = page.data.find((item) => flowPath(item, veritlyProjectId) === request.body.path)
+        if (existing && existing.ownerId !== ctx.user.id) return denied()
         const externalId = flowExternalId(veritlyProjectId, request.body.path)
         const flow = existing ? existing : await flowService(request.log).create({
             projectId: project.id,
@@ -124,6 +127,7 @@ export const veritlyAutomationController: FastifyPluginAsyncZod = async (app) =>
             },
         })
 
+        await binding(request.log).consent(request, flow.id, project.id)
         return reply.status(StatusCodes.CREATED).send({
             path: request.body.path,
             flowId: flow.id,
@@ -151,6 +155,7 @@ export const veritlyAutomationController: FastifyPluginAsyncZod = async (app) =>
         const project = ctx.project
         const flow = await flowService(request.log).getOnePopulated({ id: request.params.flowId, projectId: project.id })
         if (!flow || !flowPath(flow, scope)) return reply.status(StatusCodes.NOT_FOUND).send({ error: 'automation not found' })
+        if (flow.ownerId !== ctx.user.id) return denied()
         const ops: FlowOperationRequest[] = [
             { type: FlowOperationType.CHANGE_NAME, request: { displayName: request.body.displayName } },
             {
@@ -198,9 +203,12 @@ export const veritlyAutomationController: FastifyPluginAsyncZod = async (app) =>
         const session = await writer({ request, reply })
         if (!session.ok) return reply.send(session.body)
         const scope = session.user.projectId
-        const project = await getVeritlyProject({ log: request.log, user: session.user, veritlyProjectId: scope })
+        const ctx = await getVeritlyContext({ log: request.log, user: session.user, veritlyProjectId: scope })
+        const project = ctx.project
         const flow = await flowService(request.log).getOnePopulated({ id: request.params.flowId, projectId: project.id })
         if (!flow || !flowPath(flow, scope)) return { ok: true as const }
+        if (flow.ownerId !== ctx.user.id) return denied()
+        await binding(request.log).revoke(request, flow.id, project.id)
         await flowService(request.log).delete({ id: flow.id, projectId: project.id })
         return { ok: true as const }
     })
@@ -218,7 +226,8 @@ export const veritlyAutomationController: FastifyPluginAsyncZod = async (app) =>
         const session = await writer({ request, reply })
         if (!session.ok) return reply.send(session.body)
         const scope = session.user.projectId
-        const project = await getVeritlyProject({ log: request.log, user: session.user, veritlyProjectId: scope })
+        const ctx = await getVeritlyContext({ log: request.log, user: session.user, veritlyProjectId: scope })
+        const project = ctx.project
         const page = await flowService(request.log).list({
             projectIds: [project.id],
             versionState: FlowVersionState.DRAFT,
@@ -226,8 +235,11 @@ export const veritlyAutomationController: FastifyPluginAsyncZod = async (app) =>
         })
         await Promise.all(
             page.data
-                .filter((flow) => Boolean(flowPath(flow, scope)))
-                .map((flow) => flowService(request.log).delete({ id: flow.id, projectId: project.id })),
+                .filter((flow) => flow.ownerId === ctx.user.id && Boolean(flowPath(flow, scope)))
+                .map(async (flow) => {
+                    await binding(request.log).revoke(request, flow.id, project.id)
+                    await flowService(request.log).delete({ id: flow.id, projectId: project.id })
+                }),
         )
         return { ok: true as const }
     })

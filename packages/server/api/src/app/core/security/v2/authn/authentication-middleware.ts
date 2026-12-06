@@ -1,6 +1,7 @@
-import { isNil } from '@activepieces/shared'
+import { isNil, PrincipalType } from '@activepieces/shared'
 import { FastifyRequest } from 'fastify'
 import { resolveVeritlyPrincipal } from '../../../../veritly/veritly-auth'
+import { denied } from '../../../../veritly/authority'
 import { RouteKind } from '../../authorization/common'
 import { authenticateOrThrow } from './authenticate'
 
@@ -20,6 +21,7 @@ export const authenticationMiddleware = async (request: FastifyRequest): Promise
         return
     }
 
-    const principal = await authenticateOrThrow(request.log, request.headers['authorization'] ?? null)
+    const principal = await authenticateOrThrow(request.log, request.headers.authorization === undefined ? null : request.headers.authorization)
+    if (principal.type === PrincipalType.USER) denied()
     request.principal = principal
 }

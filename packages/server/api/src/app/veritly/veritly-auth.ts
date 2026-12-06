@@ -1,29 +1,21 @@
 import {
-    ApEnvironment,
-    apId,
     DefaultProjectRole,
-    PlatformRole,
     PrincipalType,
     Project,
     ProjectType,
     User,
-    UserIdentity,
-    UserIdentityProvider,
     UserPrincipal,
 } from '@activepieces/shared'
 import type { ProjectRole } from '@veritly/contracts'
-import { FastifyBaseLogger, FastifyReply, FastifyRequest } from 'fastify'
-import { nanoid } from 'nanoid'
+import { FastifyBaseLogger, FastifyReply } from 'fastify'
 import { accessTokenManager } from '../authentication/lib/access-token-manager'
-import { userIdentityRepository } from '../authentication/user-identity/user-identity-service'
 import { distributedLock } from '../database/redis-connections'
-import { system } from '../helper/system/system'
-import { AppSystemProp } from '../helper/system/system-props'
-import { platformService } from '../platform/platform.service'
 import { projectService } from '../project/project-service'
 import { userService } from '../user/user-service'
+import { authority } from './authority'
+import * as identities from './identity'
 import { membership } from './membership'
-import { headers } from './veritly-header'
+import { HeaderRequest, headers } from './veritly-header'
 import { isWorkosToken } from './veritly-token'
 import { verifyWorkos, WorkosAuthError } from './veritly-workos-auth'
 
@@ -87,14 +79,14 @@ export async function resolveVeritlyPrincipal({
         veritlyProjectId: session.user.projectId,
     })
 
-    return {
+    return authority.bind({
         id: ctx.user.id,
         type: PrincipalType.USER,
         platform: {
             id: ctx.platformId,
         },
         tokenVersion: ctx.identity.tokenVersion,
-    }
+    }, ctx.project.id, session.user.id)
 }
 
 export async function getVeritlySessionResponse({
@@ -147,9 +139,9 @@ export async function getVeritlyContext(params: GetContextParams) {
         key: `veritly:provision:${params.user.tenantId}`,
         timeoutInSeconds: 15,
         fn: async () => {
-            const identity = await getIdentity(params.user)
-            const platform = await getPlatform({ log: params.log })
-            const user = await getUser({
+            const identity = await identities.identity(params.user)
+            const platform = await identities.platform(params.log)
+            const user = await identities.user({
                 log: params.log,
                 identity,
                 platformId: platform.id,
@@ -170,85 +162,6 @@ export async function getVeritlyContext(params: GetContextParams) {
                 platformId: platform.id,
             }
         },
-    })
-}
-
-async function getPlatform(params: GetPlatformParams) {
-    const id = process.env.VERITLY_AP_PLATFORM_ID?.trim()
-    const owner = process.env.VERITLY_AP_OWNER_ID?.trim()
-
-    if (id || owner) {
-        if (!id || !owner)
-            throw new WorkosAuthError(
-                'Veritly Activepieces platform configuration is incomplete',
-                503,
-            )
-        const platform = await platformService(params.log).getOneOrThrow(id)
-        if (platform.ownerId !== owner) {
-            throw new WorkosAuthError(
-                'Veritly Activepieces platform owner is invalid',
-                503,
-            )
-        }
-        return platform
-    }
-
-    if (system.get(AppSystemProp.ENVIRONMENT) !== ApEnvironment.DEVELOPMENT) {
-        throw new WorkosAuthError(
-            'Veritly Activepieces platform is not provisioned',
-            503,
-        )
-    }
-
-    const platforms = await platformService(params.log).getAll()
-    if (platforms.length !== 1) {
-        throw new WorkosAuthError(
-            'Local Veritly Activepieces requires exactly one seeded platform',
-            503,
-        )
-    }
-    return platforms[0]!
-}
-
-async function getIdentity(user: VeritlyUser): Promise<UserIdentity> {
-    const email = `veritly-${user.id}@users.veritly.local`
-    const existing = await userIdentityRepository().findOneBy({ email })
-    if (existing) {
-        return existing
-    }
-
-    return userIdentityRepository().save({
-        id: apId(),
-        created: new Date().toISOString(),
-        updated: new Date().toISOString(),
-        email,
-        password: nanoid(),
-        firstName: 'Veritly',
-        lastName: 'User',
-        trackEvents: false,
-        newsLetter: false,
-        verified: true,
-        tokenVersion: nanoid(),
-        provider: UserIdentityProvider.JWT,
-        imageUrl: null,
-        lastLoggedInPlatformId: null,
-    })
-}
-
-async function getUser(params: GetUserParams): Promise<User> {
-    const existing = await userService(params.log).getOneByIdentityAndPlatform({
-        identityId: params.identity.id,
-        platformId: params.platformId,
-    })
-    if (existing) {
-        return existing
-    }
-
-    return userService(params.log).create({
-        identityId: params.identity.id,
-        platformId: params.platformId,
-        platformRole: PlatformRole.MEMBER,
-        externalId: veritlyUserExternalId(params.identity.id),
     })
 }
 
@@ -307,10 +220,6 @@ function projectExternalId(veritlyProjectId: string) {
     return `veritly:project:${veritlyProjectId}`
 }
 
-function veritlyUserExternalId(id: string) {
-    return `veritly:user:${id}`
-}
-
 function role(value: ProjectRole) {
     if (value === 'owner' || value === 'admin') return DefaultProjectRole.ADMIN
     if (value === 'editor') return DefaultProjectRole.EDITOR
@@ -322,7 +231,7 @@ function role(value: ProjectRole) {
 }
 
 type ResolveSessionParams = {
-    request: FastifyRequest
+    request: HeaderRequest
     reply?: FastifyReply
     setStatus?: boolean
 }
@@ -335,16 +244,6 @@ type GetContextParams = {
     log: FastifyBaseLogger
     user: VeritlyUser
     veritlyProjectId: string
-}
-
-type GetUserParams = {
-    log: FastifyBaseLogger
-    identity: UserIdentity
-    platformId: string
-}
-
-type GetPlatformParams = {
-    log: FastifyBaseLogger
 }
 
 type GetProjectParams = {

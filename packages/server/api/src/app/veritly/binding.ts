@@ -1,0 +1,77 @@
+import { safeHttp } from '@activepieces/server-utils'
+import { WorkflowOperation } from '@veritly/contracts'
+import { decodeRouteResponse, routes } from '@veritly/contracts/client'
+import { FastifyBaseLogger } from 'fastify'
+import { z } from 'zod'
+import { repoFactory } from '../core/db/repo-factory'
+import { distributedLock } from '../database/redis-connections'
+import { flowService } from '../flows/flow/flow.service'
+import { encryptUtils } from '../helper/encryption'
+import { projectRepo } from '../project/project-repo'
+import { denied } from './authority'
+import { BindingEntity } from './binding-entity'
+import { authority, edge } from './veritly-edge'
+import { HeaderRequest, headers } from './veritly-header'
+import { machineToken } from './veritly-machine-auth'
+
+const repo = repoFactory(BindingEntity)
+const schema = z.object({ veritly: z.object({ projectId: z.string() }) })
+
+export const binding = (log: FastifyBaseLogger) => ({
+    async consent(request: HeaderRequest, flow: string, project: string) {
+        await distributedLock(log).runExclusive({ key: `veritly:consent:${flow}`, timeoutInSeconds: 5, fn: async () => {
+            if (await repo().existsBy({ flowId: flow })) return
+            const values = headers(request, 'authorization')
+            if (values.length !== 1 || !values[0]!.startsWith('Bearer ')) return denied()
+            const mapped = schema.parse((await projectRepo().findOneByOrFail({ id: project })).metadata).veritly.projectId
+            const res = await call('workflow_binding', mapped, values[0]!.slice(7), { flow })
+            const value = decodeRouteResponse('server', 'workflow_binding', res.status, res.data)
+            await repo().save({ flowId: flow, credential: await encryptUtils.encryptString(value.credential) })
+        } })
+    },
+    async permit(input: { flow: string, project: string, run: string, step: string, claim: string, operation: WorkflowOperation }) {
+        // A worker can name a flow, but cannot supply or see its owner's consent credential.
+        await flowService(log).getOneOrThrow({ id: input.flow, projectId: input.project })
+        const row = await repo().findOneBy({ flowId: input.flow })
+        if (!row) return denied()
+        const mapped = schema.parse((await projectRepo().findOneByOrFail({ id: input.project })).metadata).veritly.projectId
+        const token = await machineToken({ log, project: input.project })
+        const res = await call('workflow_permit', mapped, token, {
+            flow: input.flow,
+            run: input.run,
+            step: input.step,
+            claim: input.claim,
+            operation: input.operation,
+            credential: await encryptUtils.decryptString(row.credential),
+        })
+        return decodeRouteResponse('server', 'workflow_permit', res.status, res.data).token
+    },
+    async revoke(request: HeaderRequest, flow: string, project: string) {
+        const values = headers(request, 'authorization')
+        if (values.length !== 1 || !values[0]!.startsWith('Bearer ')) return denied()
+        const mapped = schema.parse((await projectRepo().findOneByOrFail({ id: project })).metadata).veritly.projectId
+        await call('workflow_revoke', mapped, values[0]!.slice(7), undefined, flow)
+    },
+})
+
+async function call(route: 'workflow_binding' | 'workflow_permit' | 'workflow_revoke', project: string, token: string, body: unknown, flow = '') {
+    const res = await safeHttp.axios.request({
+        url: new URL(routes[route].path.replace('{project}', encodeURIComponent(project)).replace('{flow}', encodeURIComponent(flow)), edge()).toString(),
+        method: route === 'workflow_revoke' ? 'DELETE' : 'POST',
+        data: body,
+        headers: { host: authority(), authorization: `Bearer ${token}`, 'x-veritly-project-id': project },
+        timeout: 5000,
+        maxRedirects: 0,
+        maxBodyLength: 16 * 1024,
+        maxContentLength: 32 * 1024,
+        responseType: 'text',
+        transformResponse: [(value: unknown) => value],
+        validateStatus: () => true,
+    }).catch(() => {
+        throw new Error('Workflow authorization is unavailable. Try again.')
+    })
+    if ([401, 403, 404].includes(res.status)) return denied()
+    if (route === 'workflow_revoke' && res.status === 204) return { status: res.status, data: '' }
+    if (res.status !== 200 || typeof res.data !== 'string') throw new Error('Workflow authorization is unavailable. Try again.')
+    return { status: res.status, data: res.data }
+}

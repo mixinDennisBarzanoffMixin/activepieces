@@ -1,18 +1,17 @@
 import { randomUUID } from 'node:crypto'
+import { safeHttp } from '@activepieces/server-utils'
 import type { ProjectAccess } from '@veritly/contracts'
 import {
     decodeRouteResponse,
     decodeServerRouteError,
-    routes,
     type RouteErrorFor,
+    routes,
 } from '@veritly/contracts/client'
-import { safeHttp } from '@activepieces/server-utils'
-import type { FastifyRequest } from 'fastify'
 import { authority, edge } from './veritly-edge'
-import { headers } from './veritly-header'
+import { HeaderRequest, headers } from './veritly-header'
 import { validToken } from './veritly-token'
 
-export async function verifyWorkos(request: FastifyRequest, project: string) {
+export async function verifyWorkos(request: HeaderRequest, project: string) {
     const values = headers(request, 'authorization')
     const token = values.length === 1 ? bearer(values[0]!) : undefined
     if (!token) throw new WorkosAuthError('WorkOS bearer token is required')
@@ -62,7 +61,7 @@ function path(pattern: string, project: string) {
     return value
 }
 
-function deadline(input: { response_total: number | null; headers: number | null }) {
+function deadline(input: { response_total: number | null, headers: number | null }) {
     if (input.response_total !== null) return input.response_total
     if (input.headers !== null) return input.headers
     throw new Error('Server project access route has no response deadline')

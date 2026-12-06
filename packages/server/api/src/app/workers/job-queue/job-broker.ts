@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { ConsumeJobRequest, ConsumeJobResponse, EngineResponseStatus, EngineScope, FlowRunStatus, isNil, JobData, tryCatch, WorkerJobType } from '@activepieces/shared'
+import { ConsumeJobRequest, ConsumeJobResponse, EnginePrincipal, EngineResponseStatus, EngineScope, FlowRunStatus, isNil, JobData, tryCatch, WorkerJobType } from '@activepieces/shared'
 import { Worker as BullMQWorker, Job, UnrecoverableError } from 'bullmq'
 import { BullMQOtel } from 'bullmq-otel'
 import { FastifyBaseLogger } from 'fastify'
@@ -9,6 +9,7 @@ import { flowRunService } from '../../flows/flow-run/flow-run-service'
 import { system } from '../../helper/system/system'
 import { AppSystemProp } from '../../helper/system/system-props'
 import { failOfficeJob, finishOfficeJob, officeJobInterceptor } from '../../veritly/office/office-job-interceptor'
+import { dispatch } from '../../veritly/dispatch'
 import { engineResponseWatcher } from '../engine-response-watcher'
 import { QueueName } from '../job'
 import { jobMigrations } from '../migrations/job-data-migrations'
@@ -21,7 +22,7 @@ import { createQueueDispatcher, QueueDispatcher } from './queue-dispatcher'
 const DRAIN_DELAY_SECONDS = 15
 const LOCK_DURATION_MS = 120_000
 
-const interceptors: JobInterceptor[] = [officeJobInterceptor, rateLimiterInterceptor, zombiePollingInterceptor]
+const interceptors: JobInterceptor[] = [dispatch, officeJobInterceptor, rateLimiterInterceptor, zombiePollingInterceptor]
 const workerPromises = new Map<string, Promise<BullMQWorker>>()
 const dispatchers = new Map<string, QueueDispatcher>()
 
@@ -241,6 +242,20 @@ function buildFailedReason(errorMessage: string, logs?: string): string {
 export { tryDequeue }
 
 export const jobBroker = (log: FastifyBaseLogger) => ({
+    async valid(principal: EnginePrincipal): Promise<boolean> {
+        const job = await fetchJobFromRedis(QueueName.WORKER_JOBS, principal.id, log)
+        if (!job || await job.getState() !== 'active') return false
+        const worker = await ensureBullMQWorker(QueueName.WORKER_JOBS, log)
+        const redis = await worker.client
+        if (await redis.get(worker.toKey(`${principal.id}:lock`)) !== principal.claim) return false
+        const data = JobData.parse(job.data)
+        if (data.projectId !== principal.projectId || data.platformId !== principal.platform.id) return false
+        const actual = scope(data)
+        if (actual.kind !== principal.scope.kind) return false
+        if (actual.kind === 'system' && principal.scope.kind === 'system') return true
+        if (actual.kind !== 'flow' || principal.scope.kind !== 'flow') return false
+        return actual.flowId === principal.scope.flowId && actual.flowVersionId === principal.scope.flowVersionId && actual.runId === principal.scope.runId
+    },
     async init(): Promise<void> {
         await ensureBullMQWorker(QueueName.WORKER_JOBS, log)
         log.info('[jobBroker] Job broker initialized')

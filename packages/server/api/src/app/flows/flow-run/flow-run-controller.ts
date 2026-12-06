@@ -28,12 +28,14 @@ import { ProjectResourceType } from '../../core/security/authorization/common'
 import { securityAccess } from '../../core/security/authorization/fastify-security'
 import { system } from '../../helper/system/system'
 import { userService } from '../../user/user-service'
+import { runMutation } from '../../veritly/ownership'
 import { FlowRunEntity } from './flow-run-entity'
 import { flowRunService } from './flow-run-service'
 
 const DEFAULT_PAGING_LIMIT = 10
 
 export const flowRunController: FastifyPluginAsyncZod = async (app) => {
+    app.addHook('preHandler', runMutation)
     app.get('/', ListRequest, async (request) => {
         return flowRunService(request.log).list({
             projectId: request.query.projectId,

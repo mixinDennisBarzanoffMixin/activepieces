@@ -2,6 +2,7 @@ import { CreateStepRunRequestBody, GetSampleDataRequest, PrincipalType, SERVICE_
 import { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
 import { ProjectResourceType } from '../../core/security/authorization/common'
 import { securityAccess } from '../../core/security/authorization/fastify-security'
+import { testOwner } from '../../veritly/ownership'
 import { flowService } from '../flow/flow.service'
 import { flowRunService } from '../flow-run/flow-run-service'
 import { sampleDataService } from './sample-data.service'
@@ -9,6 +10,7 @@ import { sampleDataService } from './sample-data.service'
 export const sampleDataController: FastifyPluginAsyncZod = async (fastify) => {
 
     fastify.post('/test-step', TestSampleDataRequestBody, async (request) => {
+        await testOwner({ principal: request.principal, project: request.projectId, version: request.body.flowVersionId, log: request.log })
         return flowRunService(request.log).test({
             projectId: request.projectId,
             flowVersionId: request.body.flowVersionId,

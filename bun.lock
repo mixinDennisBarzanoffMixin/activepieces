@@ -7351,21 +7351,23 @@
     },
     "packages/pieces/community/veritly-data": {
       "name": "@activepieces/piece-veritly-data",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "dependencies": {
         "@activepieces/pieces-framework": "workspace:*",
         "@activepieces/shared": "workspace:*",
+        "jsonc-parser": "3.3.1",
         "tslib": "2.6.2",
         "zod": "4.3.6",
       },
     },
     "packages/pieces/community/veritly-office": {
       "name": "@activepieces/piece-veritly-office",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "dependencies": {
         "@activepieces/pieces-common": "workspace:*",
         "@activepieces/pieces-framework": "workspace:*",
         "@activepieces/shared": "workspace:*",
+        "jsonc-parser": "3.3.1",
         "tslib": "2.6.2",
       },
     },

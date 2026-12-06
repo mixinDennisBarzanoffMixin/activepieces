@@ -23,6 +23,7 @@ import { ProjectResourceType } from '../../core/security/authorization/common'
 import { securityAccess } from '../../core/security/authorization/fastify-security'
 import { flowService } from '../../flows/flow/flow.service'
 import { sampleDataService } from '../../flows/step-run/sample-data.service'
+import { owner, testOwner } from '../../veritly/ownership'
 import { veritlyOptions } from '../../veritly/veritly-piece-options'
 import { userInteractionWatcher } from '../../workers/user-interaction-watcher'
 import { pieceSyncService } from '../piece-sync-service'
@@ -128,6 +129,8 @@ const basePiecesController: FastifyPluginAsyncZod = async (app) => {
         '/options',
         OptionsPieceRequest,
         async (req) => {
+            await owner(req, req.body.flowId)
+            if (req.body.flowVersionId) await testOwner({ principal: req.principal, project: req.projectId, version: req.body.flowVersionId, flow: req.body.flowId, log: req.log })
             const options = await veritlyOptions(req.log, req.body)
             if (options) return options
             const projectId = req.projectId

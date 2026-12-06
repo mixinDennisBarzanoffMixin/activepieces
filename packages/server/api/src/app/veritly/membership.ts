@@ -3,6 +3,7 @@ import { FastifyBaseLogger } from 'fastify'
 import { z } from 'zod'
 import { distributedLock } from '../database/redis-connections'
 import { projectRepo } from '../project/project-repo'
+import { authority } from './authority'
 
 const schema = z.object({
     veritly: z.object({
@@ -61,6 +62,7 @@ export const membership = (log: FastifyBaseLogger) => ({
         const principal = input.principal
         if (principal.type === PrincipalType.ENGINE && principal.projectId === input.projectId) return
         if (principal.type !== PrincipalType.USER) denied()
+        authority.project(principal, input.projectId)
         const project = await projectRepo().findOneBy({ id: input.projectId, platformId: principal.platform.id })
         if (!project) denied()
         const value = await role({ projectId: project.id, userId: principal.id })

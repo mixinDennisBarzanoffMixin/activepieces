@@ -1,14 +1,18 @@
 import { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
 import { engineLease } from '../authentication/lib/engine-lease'
+import { jobBroker } from '../workers/job-queue/job-broker'
 import { officeLease } from './office/office-inbox-service'
+import { officeOutbox } from './office/office-outbox'
+import { officeRegistrationCleanup } from './office/office-registration-cleanup'
+import { projects } from './projects'
 import { veritlyAutomationController } from './veritly-automation.controller'
 import { veritlyDataController } from './veritly-data.controller'
 import { veritlyOfficeController } from './veritly-office.controller'
-import { officeOutbox } from './office/office-outbox'
-import { officeRegistrationCleanup } from './office/office-registration-cleanup'
 
 export const veritlyModule: FastifyPluginAsyncZod = async (app) => {
+    await app.register(projects)
     engineLease.use((principal) => officeLease(principal))
+    engineLease.use((principal) => jobBroker(app.log).valid(principal))
     officeOutbox.start(app.log)
     officeRegistrationCleanup.start(app.log)
     await app.register(veritlyAutomationController, { prefix: '/v1/veritly' })
