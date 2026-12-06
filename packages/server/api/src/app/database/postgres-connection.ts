@@ -12,8 +12,9 @@ import { Ingress1798000000000 } from './migration/postgres/1798000000000-Ingress
 import { IngressRetention1799000000000 } from './migration/postgres/1799000000000-IngressRetention'
 import { RunAttempts1800000000000 } from './migration/postgres/1800000000000-RunAttempts'
 import { AuditDelivery1801000000000 } from './migration/postgres/1801000000000-AuditDelivery'
+import { AuditFailure1802000000000 } from './migration/postgres/1802000000000-AuditFailure'
 
-export const getMigrations = () => [Community1794500000000, AddVeritlyOfficeInbox1795000000000, Membership1796000000000, Bindings1797000000000, Ingress1798000000000, IngressRetention1799000000000, RunAttempts1800000000000, AuditDelivery1801000000000]
+export const getMigrations = () => [Community1794500000000, AddVeritlyOfficeInbox1795000000000, Membership1796000000000, Bindings1797000000000, Ingress1798000000000, IngressRetention1799000000000, RunAttempts1800000000000, AuditDelivery1801000000000, AuditFailure1802000000000]
 
 export const createPostgresDataSource = (): DataSource => {
     const config = {

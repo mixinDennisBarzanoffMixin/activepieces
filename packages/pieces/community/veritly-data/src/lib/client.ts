@@ -57,11 +57,13 @@ function url(base: string, path: string) {
 export const data = { create: (server: ServerContext) => new DataClient(server) }
 
 export class DataClientError<Name extends DataRouteName = DataRouteName> extends Error {
+  readonly response: { status: number }
   constructor(
     readonly status: number,
     readonly route: RouteErrorFor<'data', Name>,
   ) {
     super(`Data request failed with ${route.code}/${status}`)
+    this.response = { status }
   }
 }
 

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { safeHttp } from '@activepieces/server-utils'
-import { FlowNotice, WorkflowActivityCommand, WorkflowAgentCommand, WorkflowOperation, WorkflowQuery, WorkflowSheet } from '@veritly/contracts'
+import { WorkflowActivityCommand, WorkflowAgentCommand, WorkflowOperation, WorkflowQuery, WorkflowSheet } from '@veritly/contracts'
 import { decodeRouteResponse, routes } from '@veritly/contracts/client'
 import { FastifyBaseLogger } from 'fastify'
 import { z } from 'zod'
@@ -13,6 +13,7 @@ import { encryptUtils } from '../helper/encryption'
 import { projectRepo } from '../project/project-repo'
 import { denied } from './authority'
 import { BindingEntity } from './binding-entity'
+import { failure, Payload } from './notice'
 import { authority, edge } from './veritly-edge'
 import { HeaderRequest, headers } from './veritly-header'
 
@@ -20,12 +21,17 @@ const repo = repoFactory(BindingEntity)
 const schema = z.object({ veritly: z.object({ projectId: z.string() }) })
 
 export const binding = (log: FastifyBaseLogger) => ({
-    async deliver(flow: string, payload: Omit<FlowNotice, 'credential'>) {
+    async deliver(flow: string, payload: Payload) {
         const row = await repo().findOneBy({ flowId: flow })
         if (!row) return
         const current = await flowRepo().findOneByOrFail({ id: flow })
         const project = schema.parse((await projectRepo().findOneByOrFail({ id: current.projectId })).metadata).veritly.projectId
-        await call('flow_notification', project, undefined, { ...payload, credential: await encryptUtils.decryptString(row.credential) })
+        const { fault, ...notice } = payload
+        if (notice.state === 'failed' && !fault) throw new Error('Failure metadata is missing')
+        await call('flow_notification', project, undefined, {
+            ...notice, failure: fault ? failure(fault) : null,
+            credential: await encryptUtils.decryptString(row.credential),
+        })
     },
     async threshold(input: { flow: string, project: string, version: string, testing: boolean, run: string, step: string, claim: string, query: WorkflowQuery, above: boolean, value: number }) {
         const token = await binding(log).permit({ ...input, operation: 'read' })

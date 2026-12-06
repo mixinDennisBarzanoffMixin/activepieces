@@ -1,8 +1,8 @@
-import { FlowNotice } from '@veritly/contracts'
 import { FastifyBaseLogger } from 'fastify'
 import { DataSource } from 'typeorm'
 import { databaseConnection } from '../database/database-connection'
 import { binding } from './binding'
+import { Payload } from './notice'
 
 export class Delivery {
     private timer: NodeJS.Timeout | undefined
@@ -10,7 +10,7 @@ export class Delivery {
 
     constructor(private readonly opts: {
         db: () => DataSource
-        send: (flow: string, payload: Omit<FlowNotice, 'credential'>, log: FastifyBaseLogger) => Promise<void>
+        send: (flow: string, payload: Payload, log: FastifyBaseLogger) => Promise<void>
     }) {}
 
     start(log: FastifyBaseLogger) {
@@ -36,7 +36,7 @@ export class Delivery {
     private async drain(log: FastifyBaseLogger) {
         for (let count = 0; count < 16; count++) {
             const found = await this.opts.db().transaction(async (tx) => {
-                const rows: { id: string, flowId: string, payload: Omit<FlowNotice, 'credential'> }[] = await tx.query(
+                const rows: { id: string, flowId: string, payload: Payload }[] = await tx.query(
                     'SELECT id,"flowId",payload FROM veritly_audit_delivery WHERE delivered IS NULL AND available<=now() ORDER BY id FOR UPDATE SKIP LOCKED LIMIT 1',
                 )
                 const row = rows[0]

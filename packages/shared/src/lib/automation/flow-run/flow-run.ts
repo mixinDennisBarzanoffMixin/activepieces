@@ -48,6 +48,8 @@ export const FailedStep = z.object({
     name: z.string(),
     displayName: z.string(),
     message: z.string().optional(),
+    // Keep typed metadata independent of the truncated provider text.
+    http: z.number().int().min(100).max(599).optional(),
 })
 export type FailedStep = z.infer<typeof FailedStep>
 

@@ -27,7 +27,7 @@ export const summary = createAction({
                 target: { file: ctx.propsValue.file, sheet: ctx.propsValue.sheet, cell: ctx.propsValue.cell, mode: ctx.propsValue.mode, revision: ctx.propsValue.revision === undefined ? null : ctx.propsValue.revision },
             }),
         }).finally(() => clearTimeout(timer))
-        if (!res.ok) throw new Error('Check the workbook, worksheet and cell settings. Review the Sheet result before retrying an interrupted write.')
+        if (!res.ok) throw Object.assign(new Error('Check the workbook, worksheet and cell settings. Review the Sheet result before retrying an interrupted write.'), { response: { status: res.status } })
         return decodeRouteResponse('server', 'workflow_sheet', res.status, await res.text())
     },
 })

@@ -22,7 +22,7 @@ export async function files(input: { server: ServerContext }) {
 export async function document(input: { server: ServerContext; id: string }) {
   if (!input.id) throw new Error('Document ID is required');
   const file = (await files(input)).items.find((item) => item.id === input.id);
-  if (!file) throw new Error('Document not found');
+  if (!file) throw Object.assign(new Error('Document not found'), { response: { status: 404 } });
   const res = await request({
     server: input.server,
     route: 'office_worker_document',
@@ -97,11 +97,13 @@ function slash(value: string) {
 }
 
 export class OfficeClientError<Name extends OfficeRouteName = OfficeRouteName> extends Error {
+  readonly response: { status: number };
   constructor(
     readonly status: number,
     readonly detail: RouteErrorFor<'office', Name>,
   ) {
     super(`Office request failed with ${detail.code}/${status}`);
+    this.response = { status };
   }
 }
 
