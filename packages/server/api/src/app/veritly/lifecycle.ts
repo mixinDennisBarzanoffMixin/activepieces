@@ -10,6 +10,15 @@ import { projectRepo } from '../project/project-repo'
 
 const scope = z.object({ tenant: z.string().min(1).max(128), project: z.string().regex(/^project_[A-Za-z0-9_.-]+$/).max(128).nullable() }).strict()
 
+async function matching(input: z.infer<typeof scope>) {
+    const query = projectRepo().createQueryBuilder('project').withDeleted()
+        .where('project.metadata->\'veritly\'->>\'tenantId\' = :tenant', { tenant: input.tenant })
+        .andWhere('project."externalId" = concat(\'veritly:project:\',project.metadata->\'veritly\'->>\'projectId\')')
+        .orderBy('project.id', 'ASC')
+    if (input.project !== null) query.andWhere('project.metadata->\'veritly\'->>\'projectId\' = :pid', { pid: input.project })
+    return query.take(8).getMany()
+}
+
 export const lifecycle: FastifyPluginAsyncZod = async (app) => {
     app.post('/worker/projects/export', {
         config: { security: securityAccess.worker() },
@@ -55,11 +64,3 @@ export const lifecycle: FastifyPluginAsyncZod = async (app) => {
     }))
 }
 
-async function matching(input: z.infer<typeof scope>) {
-    const query = projectRepo().createQueryBuilder('project').withDeleted()
-        .where('project.metadata->\'veritly\'->>\'tenantId\' = :tenant', { tenant: input.tenant })
-        .andWhere('project."externalId" = concat(\'veritly:project:\',project.metadata->\'veritly\'->>\'projectId\')')
-        .orderBy('project.id', 'ASC')
-    if (input.project !== null) query.andWhere('project.metadata->\'veritly\'->>\'projectId\' = :pid', { pid: input.project })
-    return query.take(8).getMany()
-}
