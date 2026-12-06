@@ -57,7 +57,7 @@ async function call(route: 'workflow_binding' | 'workflow_permit' | 'workflow_re
         url: new URL(routes[route].path.replace('{project}', encodeURIComponent(project)).replace('{flow}', encodeURIComponent(flow)), edge()).toString(),
         method: route === 'workflow_revoke' ? 'DELETE' : 'POST',
         data: body,
-        headers: { host: authority(), ...(token === undefined ? {} : { authorization: `Bearer ${token}` }), 'x-veritly-project-id': project },
+        headers: { host: authority(), ...(token === undefined ? {} : { authorization: `Bearer ${token}`, 'x-veritly-project-id': project }) },
         timeout: 5000,
         maxRedirects: 0,
         maxBodyLength: 16 * 1024,
