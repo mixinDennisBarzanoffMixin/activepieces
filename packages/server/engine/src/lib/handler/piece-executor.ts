@@ -125,7 +125,12 @@ const executeAction: ActionHandler<PieceAction> = async ({ action, executionStat
                 flowId: constants.flowId,
                 engineToken: constants.engineToken,
             }),
-            output: outputContext,
+            output: {
+                update: async (params) => {
+                    stepOutput.output = params.data
+                    await outputContext.update(params)
+                },
+            },
             flows: createFlowsContext({
                 engineToken: constants.engineToken,
                 internalApiUrl: constants.internalApiUrl,
