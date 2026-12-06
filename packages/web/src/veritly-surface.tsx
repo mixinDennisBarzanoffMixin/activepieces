@@ -3,7 +3,6 @@ import './veritly-surface.css';
 import {
   FlowRetryStrategy,
   FlowOperationType,
-  FlowVersionState,
   UpdateRunProgressRequest,
   StepOutputStatus,
   tryParseFriendlyPieceError,
@@ -35,6 +34,7 @@ import {
 import { useSocket } from '@/components/providers/socket-provider';
 import { flowRunsApi, flowRunUtils } from '@/features/flow-runs';
 import { flowsApi, flowHooks } from '@/features/flows';
+import { api } from '@/lib/api';
 
 import { VeritlyGraph } from './veritly-graph';
 import { VeritlyInspector } from './veritly-inspector';
@@ -246,12 +246,17 @@ export function VeritlySurface(props: {
   const [error, fail] = useState('');
   const [starting, start] = useState(false);
   const socket = useSocket();
-  const creator = z
-    .object({ veritly: z.object({ creatorUserId: z.string() }) })
-    .safeParse(flow.metadata);
-  const owner = creator.success
-    ? props.people[creator.data.veritly.creatorUserId]
-    : undefined;
+  const meta = z
+    .object({
+      veritly: z.object({
+        creatorUserId: z.string(),
+        runnerUserId: z.string().optional(),
+        actors: z.record(z.string(), z.string()).optional(),
+      }),
+    })
+    .parse(flow.metadata);
+  const person = meta.veritly.runnerUserId || meta.veritly.creatorUserId;
+  const runner = props.people[person] || person;
   const versions = flowHooks.useListFlowVersions(flow.id);
   const revision = versions.data?.data.findIndex(
     (item) => item.id === version.id,
@@ -365,9 +370,7 @@ export function VeritlySurface(props: {
     mutationFn: async (kind: 'save' | 'run' | 'retry' | 'cancel') => {
       fail('');
       if (!props.editable)
-        throw new Error(
-          'Only the originating owner can change or run this flow.',
-        );
+        throw new Error('You need edit access to change or run this flow.');
       if (kind === 'cancel') {
         if (!run) throw new Error('Choose a run');
         await flowRunsApi.bulkCancel({
@@ -401,11 +404,11 @@ export function VeritlySurface(props: {
       await new ActivepiecesSave(store).flush();
       const current = await flowsApi.get(flow.id);
       if (kind === 'save') {
-        if (current.version.state === FlowVersionState.LOCKED) return;
         const saved = await flowsApi.update(flow.id, {
           type: FlowOperationType.LOCK_FLOW,
           request: {},
         });
+        store.getState().setFlow(saved);
         store.getState().setVersion(saved.version, false);
         store.getState().setReadOnly(!props.editable);
         await versions.refetch();
@@ -415,13 +418,11 @@ export function VeritlySurface(props: {
         throw new Error(
           'Complete the highlighted step settings before running.',
         );
-      const saved =
-        current.version.state === FlowVersionState.LOCKED
-          ? current
-          : await flowsApi.update(flow.id, {
-              type: FlowOperationType.LOCK_FLOW,
-              request: {},
-            });
+      const saved = await flowsApi.update(flow.id, {
+        type: FlowOperationType.LOCK_FLOW,
+        request: {},
+      });
+      store.getState().setFlow(saved);
       clear(props.editable);
       store.getState().setVersion(saved.version, false);
       start(true);
@@ -429,10 +430,20 @@ export function VeritlySurface(props: {
         flowVersionId: saved.version.id,
       });
     },
-    onError: (err) =>
+    onError: (err) => {
+      const body = api.isError(err)
+        ? z
+            .object({ params: z.object({ message: z.string() }) })
+            .safeParse(err.response?.data)
+        : undefined;
       fail(
-        err instanceof Error ? err.message : 'This action could not finish.',
-      ),
+        body?.success
+          ? body.data.params.message
+          : err instanceof Error
+          ? err.message
+          : 'This action could not finish.',
+      );
+    },
   });
   const view = useMutation({
     mutationFn: async (id: string) => {
@@ -457,6 +468,9 @@ export function VeritlySurface(props: {
     <div className="flow-surface">
       <header className="flow-toolbar">
         <h1 title={version.displayName}>{version.displayName}</h1>
+        <span className="flow-meta" title={`Runs as ${runner}`}>
+          Runs as {runner}
+        </span>
         <span className="flow-meta">
           {revision === undefined || revision < 0
             ? `Saved version ${version.id.slice(0, 7)}`
@@ -499,8 +513,8 @@ export function VeritlySurface(props: {
       </nav>
       {!props.editable && (
         <p className="flow-notice">
-          Viewing only. The originating owner can edit, schedule, run, retry,
-          cancel and answer.
+          Viewing only. Workspace editors can edit and save. The saved runner
+          can schedule, run, retry, cancel and answer.
         </p>
       )}
       {error && (
@@ -581,7 +595,7 @@ export function VeritlySurface(props: {
                   </select>
                 </label>
               )}
-              <span>Running as {owner || 'flow owner'}</span>
+              <span>Runs as {runner}</span>
               {run &&
                 !isFlowRunStateTerminal({
                   status: run.status,

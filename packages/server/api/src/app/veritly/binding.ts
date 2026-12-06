@@ -68,22 +68,24 @@ export const binding = (log: FastifyBaseLogger) => ({
         const res = await call('workflow_activity', project, undefined, { token, slot: input.slot, command: input.command })
         return decodeRouteResponse('server', 'workflow_activity', res.status, res.data)
     },
-    async consent(request: HeaderRequest, flow: string, project: string) {
+    async consent(request: HeaderRequest, flow: string, project: string, person: string, replace = false) {
         await distributedLock(log).runExclusive({ key: `veritly:consent:${flow}`, timeoutInSeconds: 5, fn: async () => {
-            if (await repo().existsBy({ flowId: flow })) return
+            if (!replace && await repo().existsBy({ flowId: flow })) return
             const values = headers(request, 'authorization')
             if (values.length !== 1 || !values[0]!.startsWith('Bearer ')) return denied()
             const mapped = schema.parse((await projectRepo().findOneByOrFail({ id: project })).metadata).veritly.projectId
             const res = await call('workflow_binding', mapped, values[0]!.slice(7), { flow })
             const value = decodeRouteResponse('server', 'workflow_binding', res.status, res.data)
-            await repo().save({ flowId: flow, credential: await encryptUtils.encryptString(value.credential) })
+            await repo().save({ flowId: flow, person, credential: await encryptUtils.encryptString(value.credential) })
         } })
     },
     async permit(input: { flow: string, project: string, run: string, step: string, claim: string, operation: WorkflowOperation }) {
         // A worker can name a flow, but cannot supply or see its owner's consent credential.
-        await flowService(log).getOneOrThrow({ id: input.flow, projectId: input.project })
+        const flow = await flowService(log).getOneOrThrow({ id: input.flow, projectId: input.project })
         const row = await repo().findOneBy({ flowId: input.flow })
         if (!row) return denied()
+        const meta = z.object({ veritly: z.object({ runnerUserId: z.string() }) }).parse(flow.metadata)
+        if (row.person !== meta.veritly.runnerUserId) return denied()
         const mapped = schema.parse((await projectRepo().findOneByOrFail({ id: input.project })).metadata).veritly.projectId
         const res = await call('workflow_permit', mapped, undefined, {
             flow: input.flow,

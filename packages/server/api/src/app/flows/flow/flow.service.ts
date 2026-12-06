@@ -36,6 +36,7 @@ import {
 import dayjs from 'dayjs'
 import { FastifyBaseLogger } from 'fastify'
 import { EntityManager, In, IsNull, Not } from 'typeorm'
+import { z } from 'zod'
 import { transaction } from '../../core/db/transaction'
 import { distributedLock } from '../../database/redis-connections'
 import { buildPaginator } from '../../helper/pagination/build-paginator'
@@ -345,6 +346,7 @@ export const flowService = (log: FastifyBaseLogger) => ({
         projectId,
         platformId,
         operation,
+        authorize,
     }: UpdateParams): Promise<PopulatedFlow> {
         return distributedLock(log).runExclusive({ key: `flow-edit-${id}`, timeoutInSeconds: 5, fn: async () => {
             if (operation.type === FlowOperationType.USE_AS_DRAFT) {
@@ -373,6 +375,25 @@ export const flowService = (log: FastifyBaseLogger) => ({
                 }
             }
 
+            const saving = operation.type === FlowOperationType.LOCK_FLOW || operation.type === FlowOperationType.LOCK_AND_PUBLISH || operation.type === FlowOperationType.USE_AS_DRAFT
+            if (saving && (!userId || !authorize)) throw new Error('Saving a flow requires an authenticated editor')
+            const snapshot = saving ? await flowVersionService(log).getFlowVersionOrThrow({ flowId: id, versionId: operation.type === FlowOperationType.USE_AS_DRAFT ? operation.request.versionId : undefined }) : undefined
+            const actor = snapshot && authorize ? await authorize(snapshot) : undefined
+            const record = async () => {
+                if (!actor) throw new Error('The saved flow actor is missing')
+                const flow = await this.getOnePopulatedOrThrow({ id, projectId })
+                const meta = z.object({ actors: z.record(z.string(), z.string()) }).passthrough().parse(flow.metadata?.veritly)
+                await flowRepo().update({ id, projectId }, { ownerId: userId, metadata: { ...flow.metadata, veritly: { ...meta, runnerUserId: actor, actors: { ...meta.actors, [flow.version.id]: actor } } } })
+                await flowExecutionCache(log).invalidate(id)
+            }
+            if (snapshot) {
+                // A new runner needs a new immutable History entry even when the graph is unchanged.
+                const flow = await this.getOneOrThrow({ id, projectId })
+                if (flow.ownerId !== userId && snapshot.state === FlowVersionState.LOCKED && operation.type !== FlowOperationType.USE_AS_DRAFT) {
+                    await createNewDraftIfVersionIsPublished({ flowId: id, projectId, platformId, userId, log })
+                }
+            }
+
             switch (operation.type) {
                 case FlowOperationType.LOCK_AND_PUBLISH: {
                     await this.updatedPublishedVersionId({
@@ -381,6 +402,7 @@ export const flowService = (log: FastifyBaseLogger) => ({
                         projectId,
                         platformId,
                     })
+                    await record()
                     await applyStatusChange({ id, projectId, newStatus: operation.request.status ?? FlowStatus.ENABLED }, log)
                     break
                 }
@@ -461,6 +483,7 @@ export const flowService = (log: FastifyBaseLogger) => ({
                 await flowVersionService(log).applyOperation({ userId, projectId, platformId, flowVersion: restored.version, userOperation: { type: FlowOperationType.LOCK_FLOW, request: {} } })
                 await flowSideEffects(log).postRestore({ flow: restored, source: operation.request.versionId })
             }
+            if (saving && operation.type !== FlowOperationType.LOCK_AND_PUBLISH) await record()
             return this.getOnePopulatedOrThrow({
                 id,
                 projectId,
@@ -829,6 +852,7 @@ type UpdateParams = {
     projectId: ProjectId
     operation: FlowOperationRequest
     platformId: PlatformId
+    authorize?: (version: FlowVersion) => Promise<string>
 }
 
 type UpdatePublishedVersionIdParams = {

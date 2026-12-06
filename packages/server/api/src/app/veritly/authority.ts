@@ -23,5 +23,5 @@ export const authority = {
 }
 
 export function denied(): never {
-    throw new ActivepiecesError({ code: ErrorCode.AUTHORIZATION, params: { message: 'This action requires the flow owner and current project access' } })
+    throw new ActivepiecesError({ code: ErrorCode.AUTHORIZATION, params: { message: 'This action requires the current saved runner and workspace edit access. Save the flow to run it as yourself.' } })
 }

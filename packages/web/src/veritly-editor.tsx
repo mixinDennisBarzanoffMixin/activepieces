@@ -124,9 +124,7 @@ function VeritlyAutomationEditor(props: RootProps) {
     );
   }
 
-  const readonly =
-    flow.data.ownerId !== authenticationSession.getCurrentUserId() ||
-    !permissions.checkAccess(Permission.WRITE_FLOW);
+  const readonly = !permissions.checkAccess(Permission.WRITE_FLOW);
   return (
     <ReactFlowProvider>
       <BuilderStateProvider

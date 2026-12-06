@@ -13,7 +13,7 @@ describe('Veritly request authority', () => {
         expect(() => authority.project(principal(), 'current')).toThrow()
     })
 
-    it('allows only the originating owner to mutate a flow', () => {
+    it('restricts runner operations to the current saved runner', () => {
         const owner = authority.bind(principal(), 'current', 'native-person')
         expect(() => authority.owner(owner, { projectId: 'current', ownerId: owner.id })).not.toThrow()
         expect(() => authority.owner(owner, { projectId: 'current', ownerId: 'another-person' })).toThrow()

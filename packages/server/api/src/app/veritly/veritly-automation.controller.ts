@@ -35,7 +35,6 @@ export const veritlyAutomationController: FastifyPluginAsyncZod = async (app) =>
         const ctx = await getVeritlyContext({ log: request.log, user: session.user, veritlyProjectId: session.user.projectId })
         return distributedLock(request.log).runExclusive({ key: `flow-edit-${request.params.flowId}`, timeoutInSeconds: 5, fn: async () => {
             const flow = await flowService(request.log).getOneOrThrow({ id: request.params.flowId, projectId: ctx.project.id })
-            if (flow.ownerId !== ctx.user.id) return denied()
             const version = await flowVersionService(request.log).getOneOrThrow(request.params.version)
             if (version.flowId !== flow.id || version.state !== FlowVersionState.LOCKED) return denied()
             const meta = z.object({ names: z.record(z.string(), z.string()).optional() }).passthrough().parse(flow.metadata?.veritly)
@@ -90,7 +89,7 @@ export const veritlyAutomationController: FastifyPluginAsyncZod = async (app) =>
                     path,
                     flowId: flow.id,
                     displayName: flow.version.displayName,
-                    editable: flow.ownerId === ctx.user.id,
+                    editable: ['owner', 'admin', 'editor'].includes(session.user.role),
                 }
             })
             .filter((item): item is z.infer<typeof Automation> & { editable: boolean } => Boolean(item))
@@ -130,7 +129,6 @@ export const veritlyAutomationController: FastifyPluginAsyncZod = async (app) =>
         const project = ctx.project
         const flows = await listing({ project: project.id, log: request.log })
         const existing = flows.find((item) => flowPath(item, veritlyProjectId) === request.body.path)
-        if (existing && existing.ownerId !== ctx.user.id) return denied()
         const externalId = flowExternalId(veritlyProjectId, request.body.path)
         const flow = existing ? existing : await flowService(request.log).create({
             projectId: project.id,
@@ -144,12 +142,14 @@ export const veritlyAutomationController: FastifyPluginAsyncZod = async (app) =>
                         path: request.body.path,
                         projectId: veritlyProjectId,
                         creatorUserId: session.user.id,
+                        runnerUserId: session.user.id,
+                        actors: {},
                     },
                 },
             },
         })
 
-        await binding(request.log).consent(request, flow.id, project.id)
+        await binding(request.log).consent(request, flow.id, project.id, session.user.id)
         return reply.status(StatusCodes.CREATED).send({
             path: request.body.path,
             flowId: flow.id,
@@ -177,7 +177,6 @@ export const veritlyAutomationController: FastifyPluginAsyncZod = async (app) =>
         const project = ctx.project
         const flow = await flowService(request.log).getOnePopulated({ id: request.params.flowId, projectId: project.id })
         if (!flow || !flowPath(flow, scope)) return reply.status(StatusCodes.NOT_FOUND).send({ error: 'automation not found' })
-        if (flow.ownerId !== ctx.user.id) return denied()
         const ops: FlowOperationRequest[] = [
             { type: FlowOperationType.CHANGE_NAME, request: { displayName: request.body.displayName } },
             {

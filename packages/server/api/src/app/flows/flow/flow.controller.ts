@@ -26,7 +26,7 @@ import { securityAccess } from '../../core/security/authorization/fastify-securi
 import { applicationEvents } from '../../helper/application-events'
 import { userService } from '../../user/user-service'
 import { membership } from '../../veritly/membership'
-import { flowMutation } from '../../veritly/ownership'
+import { flowMutation, save } from '../../veritly/ownership'
 import { migrateFlowVersionTemplate } from '../flow-version/migrations'
 import { FlowEntity } from './flow.entity'
 import { flowService } from './flow.service'
@@ -106,6 +106,7 @@ export const flowController: FastifyPluginAsyncZod = async (app) => {
             platformId: request.principal.platform.id,
             projectId: request.projectId,
             operation: cleanOperation(request.body),
+            authorize: (version) => save(request, version),
         })
         applicationEvents(request.log).sendUserEvent(request, {
             action: ApplicationEventName.FLOW_UPDATED,
