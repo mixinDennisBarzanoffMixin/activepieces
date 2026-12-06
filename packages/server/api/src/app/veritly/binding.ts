@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { safeHttp } from '@activepieces/server-utils'
-import { WorkflowActivityCommand, WorkflowAgentCommand, WorkflowOperation, WorkflowQuery, WorkflowSheet } from '@veritly/contracts'
+import { FlowExpiries, WorkflowActivityCommand, WorkflowAgentCommand, WorkflowOperation, WorkflowQuery, WorkflowSheet } from '@veritly/contracts'
 import { decodeRouteResponse, routes } from '@veritly/contracts/client'
 import { FastifyBaseLogger } from 'fastify'
 import { z } from 'zod'
@@ -21,6 +21,13 @@ const repo = repoFactory(BindingEntity)
 const schema = z.object({ veritly: z.object({ projectId: z.string() }) })
 
 export const binding = (log: FastifyBaseLogger) => ({
+    async expiries(input: Omit<FlowExpiries, 'credential'>) {
+        const row = await repo().findOneBy({ flowId: input.flow })
+        if (!row) return
+        const flow = await flowRepo().findOneByOrFail({ id: input.flow })
+        const project = schema.parse((await projectRepo().findOneByOrFail({ id: flow.projectId })).metadata).veritly.projectId
+        await call('flow_expiries', project, undefined, { ...input, credential: await encryptUtils.decryptString(row.credential) })
+    },
     async deliver(flow: string, payload: Payload) {
         const row = await repo().findOneBy({ flowId: flow })
         if (!row) return
@@ -102,7 +109,7 @@ function scope(input: { step: string, slot: string }) {
     return createHash('sha256').update(JSON.stringify([input.step, input.slot])).digest('hex')
 }
 
-async function call(route: 'flow_notification' | 'workflow_binding' | 'workflow_permit' | 'workflow_revoke' | 'workflow_activity' | 'workflow_agent' | 'workflow_sheet' | 'workflow_threshold', project: string, token: string | undefined, body: unknown, flow = '') {
+async function call(route: 'flow_notification' | 'flow_expiries' | 'workflow_binding' | 'workflow_permit' | 'workflow_revoke' | 'workflow_activity' | 'workflow_agent' | 'workflow_sheet' | 'workflow_threshold', project: string, token: string | undefined, body: unknown, flow = '') {
     const res = await safeHttp.axios.request({
         url: new URL(routes[route].path.replace('{project}', encodeURIComponent(project)).replace('{flow}', encodeURIComponent(flow)), edge()).toString(),
         method: route === 'workflow_revoke' ? 'DELETE' : 'POST',
@@ -118,7 +125,7 @@ async function call(route: 'flow_notification' | 'workflow_binding' | 'workflow_
     }).catch(() => {
         throw new Error('Workflow authorization is unavailable. Try again.')
     })
-    if (route === 'flow_notification' && [403, 404].includes(res.status)) return { status: res.status, data: '' }
+    if ((route === 'flow_notification' || route === 'flow_expiries') && [403, 404].includes(res.status)) return { status: res.status, data: '' }
     if ([401, 403, 404].includes(res.status)) return denied()
     if (route === 'workflow_revoke' && res.status === 204) return { status: res.status, data: '' }
     if (res.status !== 200 || typeof res.data !== 'string') throw new Error('Workflow authorization is unavailable. Try again.')

@@ -61,7 +61,7 @@ function Details(props: {
 }
 
 function Access(props: { id: string; close: () => void }) {
-  const [key, save] = useState<string>();
+  const [key, save] = useState<{ key: string; expires: string }>();
   const [busy, pending] = useState(false);
   const [error, fail] = useState(false);
   const url = `${window.location.origin}/activepieces/hooks/${props.id}`;
@@ -69,8 +69,10 @@ function Access(props: { id: string; close: () => void }) {
     pending(true);
     fail(false);
     void api
-      .post<{ key: string }>(`/v1/veritly/hooks/${props.id}/rotate`)
-      .then((value) => save(value.key))
+      .post<{ key: string; expires: string }>(
+        `/v1/veritly/hooks/${props.id}/rotate`,
+      )
+      .then(save)
       .catch(() => fail(true))
       .finally(() => pending(false));
   };
@@ -89,10 +91,15 @@ function Access(props: { id: string; close: () => void }) {
           <DialogTitle>Webhook access</DialogTitle>
           <DialogDescription>
             Publish the flow before sending events. Rotating invalidates the
-            previous key.
+            previous key. Keys expire after 30 days.
           </DialogDescription>
         </DialogHeader>
-        <Details url={url} secret={key} copy={copy} />
+        <Details url={url} secret={key?.key} copy={copy} />
+        {key && (
+          <p className="text-sm text-muted-foreground">
+            Expires {new Date(key.expires).toLocaleString()}.
+          </p>
+        )}
         <p className="text-sm text-muted-foreground">
           Include a unique event ID with each authenticated delivery.
         </p>

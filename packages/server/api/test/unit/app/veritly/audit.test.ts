@@ -1,11 +1,15 @@
 import pino from 'pino'
+import { DataSource } from 'typeorm'
+import { PGliteDriver } from 'typeorm-pglite'
 import { afterAll, beforeAll, expect, it } from 'vitest'
-import { createPGliteDataSource } from '../../../../src/app/database/pglite-connection'
 import { AuditDelivery1801000000000 } from '../../../../src/app/database/migration/postgres/1801000000000-AuditDelivery'
 import { AuditFailure1802000000000 } from '../../../../src/app/database/migration/postgres/1802000000000-AuditFailure'
+import { WebhookExpiry1803000000000 } from '../../../../src/app/database/migration/postgres/1803000000000-WebhookExpiry'
+import { encryptUtils } from '../../../../src/app/helper/encryption'
 import { Delivery } from '../../../../src/app/veritly/audit'
+import { Expiries } from '../../../../src/app/veritly/expiry'
 
-const db = createPGliteDataSource().setOptions({ synchronize: false, entities: [], migrations: [] })
+const db = new DataSource({ type: 'postgres', driver: new PGliteDriver({}).driver, synchronize: false, entities: [], migrations: [] })
 const state = { fail: true, sent: [] as string[] }
 const delivery = new Delivery({ db: () => db, send: async (_flow, payload) => {
     state.sent.push(payload.run)
@@ -23,6 +27,17 @@ beforeAll(async () => {
     await new AuditFailure1802000000000().up(db.createQueryRunner())
     await db.query(`INSERT INTO flow VALUES('flow','{"veritly":{"path":"flows/Test.auto"}}')`)
     await db.query(`INSERT INTO veritly_flow_binding VALUES('flow')`)
+}, 5000)
+
+beforeAll(async () => {
+    for (const sql of `CREATE TABLE project(id varchar PRIMARY KEY,"platformId" varchar);
+        INSERT INTO project VALUES('project','platform');
+        ALTER TABLE flow ADD "projectId" varchar DEFAULT 'project',ADD "publishedVersionId" varchar;
+        ALTER TABLE flow_version ADD trigger jsonb;
+        CREATE TABLE app_connection(id varchar PRIMARY KEY,"externalId" varchar,"platformId" varchar,"projectIds" varchar[],"displayName" text,value jsonb);
+        CREATE TABLE veritly_flow_hook("flowId" varchar PRIMARY KEY REFERENCES flow(id),digest varchar NOT NULL);
+        INSERT INTO veritly_flow_hook VALUES('flow',repeat('a',64))`.split(';')) await db.query(sql)
+    await new WebhookExpiry1803000000000().up(db.createQueryRunner())
 }, 5000)
 
 afterAll(async () => {
@@ -70,4 +85,25 @@ it('captures safe failure metadata in the run transaction before retries or late
     const [row] = await db.query(`SELECT payload FROM veritly_audit_delivery WHERE payload->>'run'='failure' AND payload->>'state'='failed'`)
     expect(row.payload.fault).toEqual({ status: 'FAILED', failedStep: { displayName: 'Write to Sheet', http: 404 } })
     expect(JSON.stringify(row.payload)).not.toContain('private provider body')
+}, 5000)
+
+it('projects only referenced non-refreshable OAuth expiry and expires existing webhook keys', async () => {
+    const value = { type: 'OAUTH2', access_token: 'private-access-token', refresh_token: '', claimed_at: 1893452400, expires_in: 3600,
+        client_id: 'client', client_secret: 'private-client-secret', token_url: 'https://example.invalid/token', scope: '', token_type: 'Bearer' }
+    const cipher = await encryptUtils.encryptObject(value)
+    await db.query(`INSERT INTO app_connection VALUES('connection','referenced','platform',ARRAY['project'],'Sales OAuth',$1),('foreign','referenced','platform',ARRAY['elsewhere'],'Private foreign connection',$1)`, [cipher])
+    await db.query(`UPDATE flow_version SET trigger=$1 WHERE id='version'`, [{ name: 'trigger', type: 'PIECE_TRIGGER', settings: { input: { auth: "{{connections['referenced']}}" } } }])
+    await db.query(`UPDATE flow SET "publishedVersionId"='version' WHERE id='flow'`)
+    const worker = new Expiries(() => db)
+    const input = await worker.snapshot('flow')
+    expect(input?.items.find(item => item.kind === 'oauth')).toEqual({ id: 'connection', kind: 'oauth', name: 'Sales OAuth', expires: 1893456000 })
+    expect(input?.items.some(item => item.id === 'foreign')).toBe(false)
+    const hook = input?.items.find(item => item.kind === 'webhook')
+    expect(hook?.expires).toBeGreaterThan(Date.now() / 1000 + 29 * 86400)
+    expect(hook?.expires).toBeLessThan(Date.now() / 1000 + 31 * 86400)
+    expect(JSON.stringify(input)).not.toContain('private-')
+    expect(JSON.stringify(input)).not.toContain('refresh_token')
+    await db.query(`UPDATE app_connection SET value=$1 WHERE id='connection'`, [await encryptUtils.encryptObject({ ...value, refresh_token: 'private-refresh-token' })])
+    await db.query(`DELETE FROM veritly_flow_hook WHERE "flowId"='flow'`)
+    expect((await worker.snapshot('flow'))?.items).toEqual([])
 }, 5000)

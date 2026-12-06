@@ -10,7 +10,7 @@ const params = z.object({ id: z.string().regex(/^[A-Za-z0-9_-]{1,21}$/) })
 export const ingress: FastifyPluginAsyncZod = async (app) => {
     app.post('/hooks/:id/rotate', {
         config: { security: securityAccess.project([PrincipalType.USER], Permission.UPDATE_FLOW_STATUS, { type: ProjectResourceType.TABLE, tableName: FlowEntity }) },
-        schema: { params, response: { 200: z.object({ key: z.string() }) } },
+        schema: { params, response: { 200: z.object({ key: z.string(), expires: z.string().datetime() }) } },
     }, async (request) => rotate(request.log, request.principal, request.params.id))
 
     app.post('/hooks/:id', {
