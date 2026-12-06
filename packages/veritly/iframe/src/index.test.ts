@@ -82,6 +82,13 @@ class Failing implements IframeChildDriver<{ id: string }> {
 }
 
 describe('IframeCodec', () => {
+  test('validates visibility without treating it as a save request', () => {
+    const codec = new IframeCodec();
+    const message = codec.visibility('test', 1, 'flow.auto', false);
+    expect(codec.parent(message)).toEqual(message);
+    expect(codec.isVisibility(message)).toBe(true);
+    expect(() => codec.parent({ ...message, visible: 'false' })).toThrow(IframeProtocolError);
+  });
   test('rejects incomplete protocol messages', () => {
     const codec = new IframeCodec();
     expect(() => codec.parent(null)).toThrow(IframeProtocolError);

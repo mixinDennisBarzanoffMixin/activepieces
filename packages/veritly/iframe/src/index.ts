@@ -2,6 +2,7 @@ const types = {
   open: 'veritly.iframe.open',
   flush: 'veritly.iframe.flush',
   invoke: 'veritly.iframe.invoke',
+  visibility: 'veritly.iframe.visibility',
   ready: 'veritly.iframe.ready',
   loaded: 'veritly.iframe.loaded',
   flushed: 'veritly.iframe.flushed',
@@ -31,6 +32,14 @@ export type IframeInvoke<T = unknown> = {
   path: string;
   method: string;
   payload: T;
+};
+
+export type IframeVisibility = {
+  type: typeof types.visibility;
+  frame: string;
+  request: number;
+  path: string;
+  visible: boolean;
 };
 
 export type IframeReady = {
@@ -70,6 +79,7 @@ export type IframeFailure = {
 };
 
 export type IframeParentMessage<T = unknown> =
+  | IframeVisibility
   | IframeOpen<T>
   | IframeFlush
   | IframeInvoke;
@@ -133,6 +143,14 @@ export class IframeCodec {
 
   isInvoke(value: IframeParentMessage): value is IframeInvoke {
     return value.type === types.invoke;
+  }
+
+  isVisibility(value: IframeParentMessage): value is IframeVisibility {
+    return value.type === types.visibility;
+  }
+
+  visibility(frame: string, request: number, path: string, visible: boolean): IframeVisibility {
+    return { type: types.visibility, frame, request, path, visible };
   }
 
   isReady(value: IframeChildMessage): value is IframeReady {
@@ -210,7 +228,8 @@ export class IframeCodec {
     if (
       value.type !== types.open &&
       value.type !== types.flush &&
-      value.type !== types.invoke
+      value.type !== types.invoke &&
+      value.type !== types.visibility
     ) {
       throw new IframeProtocolError(
         `Unknown iframe parent message ${String(value.type)}`,
@@ -218,6 +237,9 @@ export class IframeCodec {
     }
     base(value);
     path(value);
+    if (value.type === types.visibility && typeof value.visible !== 'boolean') {
+      throw new IframeProtocolError('Iframe visibility has no boolean state');
+    }
     if (value.type === types.open && !('payload' in value)) {
       throw new IframeProtocolError('Iframe open message has no payload');
     }
@@ -279,6 +301,7 @@ export class IframeCodec {
 }
 
 export interface IframeChildDriver<T> {
+  visibility?(message: IframeVisibility): void;
   open(message: IframeOpen<T>): Promise<void>;
   flush(message: IframeFlush): Promise<void>;
   invoke?(message: IframeInvoke): Promise<unknown>;
@@ -375,6 +398,10 @@ export class IframeChildBridge<T> {
       }
       if (this.#codec.isInvoke(data)) {
         void this.#invoke(data);
+        return;
+      }
+      if (this.#codec.isVisibility(data)) {
+        this.#driver.visibility?.(data);
         return;
       }
       void this.#flush(data);
