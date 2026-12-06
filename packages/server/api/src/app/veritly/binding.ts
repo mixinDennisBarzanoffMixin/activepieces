@@ -26,12 +26,12 @@ export const binding = (log: FastifyBaseLogger) => ({
         if (!row) return
         const flow = await flowService(log).getOneOrThrow({ id: run.flowId, projectId: run.projectId })
         const project = schema.parse((await projectRepo().findOneByOrFail({ id: run.projectId })).metadata).veritly.projectId
-        const path = z.object({ veritly: z.object({ path: z.string().startsWith('/').endsWith('.auto') }) }).parse(flow.metadata).veritly.path
+        const path = z.object({ veritly: z.object({ path: z.string().min(1).endsWith('.auto') }) }).parse(flow.metadata).veritly.path
         const failed = [FlowRunStatus.FAILED, FlowRunStatus.QUOTA_EXCEEDED, FlowRunStatus.INTERNAL_ERROR, FlowRunStatus.MEMORY_LIMIT_EXCEEDED, FlowRunStatus.TIMEOUT, FlowRunStatus.LOG_SIZE_EXCEEDED].includes(run.status)
         const waiting = run.status === FlowRunStatus.PAUSED && (await waitpointService(log).getByFlowRunId(run.id))?.type === PauseType.WEBHOOK
         if (!failed && !waiting && ![FlowRunStatus.SUCCEEDED, FlowRunStatus.RUNNING, FlowRunStatus.CANCELED].includes(run.status)) return
         await call('flow_notification', project, undefined, {
-            flow: run.flowId, run: run.id, path,
+            flow: run.flowId, run: run.id, path: `/${path.replace(/^\/+/, '')}`,
             credential: await encryptUtils.decryptString(row.credential),
             state: failed ? 'failed' : waiting ? 'waiting' : run.status === FlowRunStatus.SUCCEEDED ? 'succeeded' : 'running',
             updated: Date.parse(run.updated),
