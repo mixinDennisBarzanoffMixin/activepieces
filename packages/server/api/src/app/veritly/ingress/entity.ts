@@ -1,7 +1,7 @@
 import { EntitySchema } from 'typeorm'
 import { ApIdSchema, BaseColumnSchemaPart } from '../../database/database-common'
 
-export type Hook = { flowId: string, digest: string, expires: string }
+export type Hook = { flowId: string, digest: string, expires: Date }
 export const HookEntity = new EntitySchema<Hook>({
     name: 'veritly_flow_hook',
     columns: { flowId: { ...ApIdSchema, primary: true }, digest: { type: String, length: 64 }, expires: { type: 'timestamp with time zone', default: () => 'now()+interval \'30 days\'' } },

@@ -1,6 +1,5 @@
 import pino from 'pino'
 import { DataSource } from 'typeorm'
-import { PGliteDriver } from 'typeorm-pglite'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import { AuditDelivery1801000000000 } from '../../../../src/app/database/migration/postgres/1801000000000-AuditDelivery'
 import { AuditFailure1802000000000 } from '../../../../src/app/database/migration/postgres/1802000000000-AuditFailure'
@@ -9,7 +8,11 @@ import { encryptUtils } from '../../../../src/app/helper/encryption'
 import { Delivery } from '../../../../src/app/veritly/audit'
 import { Expiries } from '../../../../src/app/veritly/expiry'
 
-const db = new DataSource({ type: 'postgres', driver: new PGliteDriver({}).driver, synchronize: false, entities: [], migrations: [] })
+const url = process.env.SERVER_POSTGRES_URL
+if (!url || !/^\/server_test_[a-f0-9]+$/.test(new URL(url).pathname)) {
+    throw new Error('Run this test through Veritly script/with-server-db.ts; it requires an owned disposable database')
+}
+const db = new DataSource({ type: 'postgres', url, synchronize: false, entities: [], migrations: [], extra: { connectionTimeoutMillis: 3000 } })
 const state = { fail: true, sent: [] as string[] }
 const delivery = new Delivery({ db: () => db, send: async (_flow, payload) => {
     state.sent.push(payload.run)

@@ -51,8 +51,8 @@ export class Expiries {
                 const expires = expiry(await encryptUtils.decryptObject<AppConnectionValue>(connection.value))
                 return expires === null ? null : { id: connection.id, kind: 'oauth', name: label(connection.displayName), expires }
             }))).filter((item): item is CredentialExpiry => item !== null)
-            const hooks: { expires: string }[] = await tx.query('SELECT expires FROM veritly_flow_hook WHERE "flowId"=$1', [flow])
-            const items = [...tokens, ...hooks.map((hook): CredentialExpiry => ({ id: flow, kind: 'webhook', name: label(version.displayName), expires: Math.floor(Date.parse(hook.expires) / 1000) }))]
+            const hooks: { expires: Date }[] = await tx.query('SELECT expires FROM veritly_flow_hook WHERE "flowId"=$1', [flow])
+            const items = [...tokens, ...hooks.map((hook): CredentialExpiry => ({ id: flow, kind: 'webhook', name: label(version.displayName), expires: Math.floor(hook.expires.getTime() / 1000) }))]
             if (items.length > 100) throw new Error('Too many credential expiry references')
             if (!clocks[0]) throw new Error('Snapshot clock is missing')
             return { flow, path: `/${row.path.replace(/^\/+/, '')}`, updated: clocks[0].updated, items }
