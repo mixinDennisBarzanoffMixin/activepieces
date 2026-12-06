@@ -9,21 +9,21 @@ import { z } from 'zod'
 import { securityAccess } from '../core/security/authorization/fastify-security'
 import { exactJson } from './office/exact-json'
 import {
+    officeEffect,
     OfficeEffectConflictError,
     OfficeEffectLeaseError,
     OfficeEffectLimitError,
     OfficeEffectOutcomeUnknownError,
     OfficeEffectPolicyError,
     OfficeEffectScopeError,
-    officeEffect,
 } from './office/office-effect-service'
+import { JsonValue } from './office/office-inbox-entity'
 import {
+    officeInbox,
     OfficeInboxBindingError,
     OfficeInboxConflictError,
-    officeInbox,
     requestHash,
 } from './office/office-inbox-service'
-import { JsonValue } from './office/office-inbox-entity'
 import { officeOutbox } from './office/office-outbox'
 import { webhook } from './veritly-edge'
 import {
@@ -130,7 +130,7 @@ export const veritlyOfficeController: FastifyPluginAsyncZod = async (app) => {
         })
         if (registered.kind === 'error') return reply.status(registered.status).send(registered.error)
         try {
-            return reply.status(StatusCodes.CREATED).send(external(await officeInbox.bind({
+            return await reply.status(StatusCodes.CREATED).send(external(await officeInbox.bind({
                 ...attached,
                 webhook: registered.value.id,
             })))
@@ -227,7 +227,7 @@ export const veritlyOfficeController: FastifyPluginAsyncZod = async (app) => {
                 output: checked.value.row,
             })
             void officeOutbox.wake()
-            return reply.status(StatusCodes.ACCEPTED).send(accepted)
+            return await reply.status(StatusCodes.ACCEPTED).send(accepted)
         }
         catch (error) {
             if (error instanceof OfficeInboxConflictError) {
@@ -381,7 +381,7 @@ function internal(input: z.infer<typeof OfficeRegistration>, principal: EnginePr
 
 function flowScope(
     principal: EnginePrincipal,
-    input: { flowId: string; flowVersionId: string },
+    input: { flowId: string, flowVersionId: string },
 ) {
     return principal.scope.kind === 'flow'
         && principal.scope.flowId === input.flowId

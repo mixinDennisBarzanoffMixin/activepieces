@@ -178,7 +178,7 @@ type Complete = EffectScope & {
 
 export type EffectDecision =
     | { kind: 'untracked' }
-    | { kind: 'dispatch'; operationId: string }
-    | { kind: 'reconcile'; operationId: string }
-    | { kind: 'completed'; operationId: string; output: JsonValue }
-    | { kind: 'unknown'; operationId: string }
+    | { kind: 'dispatch', operationId: string }
+    | { kind: 'reconcile', operationId: string }
+    | { kind: 'completed', operationId: string, output: JsonValue }
+    | { kind: 'unknown', operationId: string }

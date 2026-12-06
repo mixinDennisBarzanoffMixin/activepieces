@@ -12,16 +12,16 @@ import { setupServer } from './app/server'
 const start = async (app: FastifyInstance): Promise<void> => {
     try {
         const port = Number(system.get(AppSystemProp.PORT))
-        console.info('[veritly-ap-api] listen:start', { port })
+        app.log.info({ port }, '[veritly-ap-api] listen:start')
         await app.listen({
             host: '::',
             port,
         })
-        console.info('[veritly-ap-api] listen:done', { port })
+        app.log.info({ port }, '[veritly-ap-api] listen:done')
         if (system.isApp()) {
-            console.info('[veritly-ap-api] postboot:start')
+            app.log.info('[veritly-ap-api] postboot:start')
             await appPostBoot(app)
-            console.info('[veritly-ap-api] postboot:done')
+            app.log.info('[veritly-ap-api] postboot:done')
         }
     }
     catch (err) {
@@ -55,25 +55,25 @@ function setupTimeZone(): void {
 }
 
 const main = async (): Promise<void> => {
-    console.info('[veritly-ap-api] main:start', {
+    system.globalLogger().info({
         type: process.env.AP_CONTAINER_TYPE,
         port: process.env.AP_PORT,
         db: process.env.AP_POSTGRES_HOST,
         redis: process.env.AP_REDIS_HOST,
-    })
+    }, '[veritly-ap-api] main:start')
     setupTimeZone()
     if (system.isApp()) {
-        console.info('[veritly-ap-api] migration:start')
+        system.globalLogger().info('[veritly-ap-api] migration:start')
         await distributedLock(system.globalLogger()).runExclusive({
             key: 'database-migration-lock',
             timeoutInSeconds: dayjs.duration(10, 'minutes').asSeconds(),
             fn: async () => initializeDatabase({ runMigrations: true }),
         })
-        console.info('[veritly-ap-api] migration:done')
+        system.globalLogger().info('[veritly-ap-api] migration:done')
     }
-    console.info('[veritly-ap-api] setup:start')
+    system.globalLogger().info('[veritly-ap-api] setup:start')
     const app = await setupServer()
-    console.info('[veritly-ap-api] setup:done')
+    system.globalLogger().info('[veritly-ap-api] setup:done')
 
     process.on('SIGINT', async () => {
         await stop(app).catch((e) => system.globalLogger().error({ err: e }, '[main#stop] Failed to stop server'))

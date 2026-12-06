@@ -1,7 +1,7 @@
 import { isNil, PrincipalType } from '@activepieces/shared'
 import { FastifyRequest } from 'fastify'
-import { resolveVeritlyPrincipal } from '../../../../veritly/veritly-auth'
 import { denied } from '../../../../veritly/authority'
+import { resolveVeritlyPrincipal } from '../../../../veritly/veritly-auth'
 import { RouteKind } from '../../authorization/common'
 import { authenticateOrThrow } from './authenticate'
 

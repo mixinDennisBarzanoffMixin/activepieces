@@ -31,7 +31,9 @@ export function socketLease(socket: Socket, verify: () => Promise<unknown>) {
     const timer = setInterval(() => {
         if (state.busy) return
         state.busy = true
-        void verify().catch(() => socket.disconnect(true)).finally(() => { state.busy = false })
+        void verify().catch(() => socket.disconnect(true)).finally(() => {
+            state.busy = false 
+        })
     }, 15_000)
     socket.once('disconnect', () => clearInterval(timer))
 }

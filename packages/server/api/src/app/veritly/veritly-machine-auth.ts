@@ -88,7 +88,7 @@ function credentials() {
     return { id, secret }
 }
 
-function identity(value: { externalId?: string | null; metadata?: Record<string, unknown> | null }) {
+function identity(value: { externalId?: string | null, metadata?: Record<string, unknown> | null }) {
     const prefix = 'veritly:project:'
     if (!value.externalId?.startsWith(prefix)) {
         throw new WorkosAuthError('Activepieces project has no Veritly identity', 503)
