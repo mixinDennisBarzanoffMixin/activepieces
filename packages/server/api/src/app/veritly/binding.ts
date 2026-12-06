@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto'
 import { safeHttp } from '@activepieces/server-utils'
+import { FlowRunStatus, PauseType } from '@activepieces/shared'
+import type { FlowRun } from '@activepieces/shared'
 import { WorkflowActivityCommand, WorkflowAgentCommand, WorkflowOperation, WorkflowQuery, WorkflowSheet } from '@veritly/contracts'
 import { decodeRouteResponse, routes } from '@veritly/contracts/client'
 import { FastifyBaseLogger } from 'fastify'
@@ -7,6 +9,7 @@ import { z } from 'zod'
 import { repoFactory } from '../core/db/repo-factory'
 import { distributedLock } from '../database/redis-connections'
 import { flowService } from '../flows/flow/flow.service'
+import { waitpointService } from '../flows/flow-run/waitpoint/waitpoint-service'
 import { encryptUtils } from '../helper/encryption'
 import { projectRepo } from '../project/project-repo'
 import { denied } from './authority'
@@ -18,6 +21,22 @@ const repo = repoFactory(BindingEntity)
 const schema = z.object({ veritly: z.object({ projectId: z.string() }) })
 
 export const binding = (log: FastifyBaseLogger) => ({
+    async notice(run: FlowRun) {
+        const row = await repo().findOneBy({ flowId: run.flowId })
+        if (!row) return
+        const flow = await flowService(log).getOneOrThrow({ id: run.flowId, projectId: run.projectId })
+        const project = schema.parse((await projectRepo().findOneByOrFail({ id: run.projectId })).metadata).veritly.projectId
+        const path = z.object({ veritly: z.object({ path: z.string().startsWith('/').endsWith('.auto') }) }).parse(flow.metadata).veritly.path
+        const failed = [FlowRunStatus.FAILED, FlowRunStatus.QUOTA_EXCEEDED, FlowRunStatus.INTERNAL_ERROR, FlowRunStatus.MEMORY_LIMIT_EXCEEDED, FlowRunStatus.TIMEOUT, FlowRunStatus.LOG_SIZE_EXCEEDED].includes(run.status)
+        const waiting = run.status === FlowRunStatus.PAUSED && (await waitpointService(log).getByFlowRunId(run.id))?.type === PauseType.WEBHOOK
+        if (!failed && !waiting && ![FlowRunStatus.SUCCEEDED, FlowRunStatus.RUNNING, FlowRunStatus.CANCELED].includes(run.status)) return
+        await call('flow_notification', project, undefined, {
+            flow: run.flowId, run: run.id, path,
+            credential: await encryptUtils.decryptString(row.credential),
+            state: failed ? 'failed' : waiting ? 'waiting' : run.status === FlowRunStatus.SUCCEEDED ? 'succeeded' : 'running',
+            updated: Date.parse(run.updated),
+        })
+    },
     async threshold(input: { flow: string, project: string, version: string, testing: boolean, run: string, step: string, claim: string, query: WorkflowQuery, above: boolean, value: number }) {
         const token = await binding(log).permit({ ...input, operation: 'read' })
         const project = schema.parse((await projectRepo().findOneByOrFail({ id: input.project })).metadata).veritly.projectId
@@ -83,7 +102,7 @@ function scope(input: { step: string, slot: string }) {
     return createHash('sha256').update(JSON.stringify([input.step, input.slot])).digest('hex')
 }
 
-async function call(route: 'workflow_binding' | 'workflow_permit' | 'workflow_revoke' | 'workflow_activity' | 'workflow_agent' | 'workflow_sheet' | 'workflow_threshold', project: string, token: string | undefined, body: unknown, flow = '') {
+async function call(route: 'flow_notification' | 'workflow_binding' | 'workflow_permit' | 'workflow_revoke' | 'workflow_activity' | 'workflow_agent' | 'workflow_sheet' | 'workflow_threshold', project: string, token: string | undefined, body: unknown, flow = '') {
     const res = await safeHttp.axios.request({
         url: new URL(routes[route].path.replace('{project}', encodeURIComponent(project)).replace('{flow}', encodeURIComponent(flow)), edge()).toString(),
         method: route === 'workflow_revoke' ? 'DELETE' : 'POST',
@@ -99,6 +118,7 @@ async function call(route: 'workflow_binding' | 'workflow_permit' | 'workflow_re
     }).catch(() => {
         throw new Error('Workflow authorization is unavailable. Try again.')
     })
+    if (route === 'flow_notification' && [403, 404].includes(res.status)) return { status: res.status, data: '' }
     if ([401, 403, 404].includes(res.status)) return denied()
     if (route === 'workflow_revoke' && res.status === 204) return { status: res.status, data: '' }
     if (res.status !== 200 || typeof res.data !== 'string') throw new Error('Workflow authorization is unavailable. Try again.')
