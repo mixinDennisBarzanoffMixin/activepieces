@@ -9,7 +9,7 @@ class Store {
   #watch: ((state: { saving: boolean }) => void) | undefined;
 
   getState() {
-    return { saving: this.#saving };
+    return { saving: this.#saving, flushOperations() {} };
   }
 
   subscribe(watch: (state: { saving: boolean }) => void) {

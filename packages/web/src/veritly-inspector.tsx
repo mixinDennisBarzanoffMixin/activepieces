@@ -31,6 +31,25 @@ import { graph } from './veritly-graph';
 import { VeritlyHook } from './veritly-hook';
 import { VeritlyPreview } from './veritly-preview';
 import { ActivepiecesSave } from './veritly-save';
+import { VeritlyInput } from './veritly-input';
+
+const zones = ['UTC', ...Intl.supportedValuesOf('timeZone')].map((zone) => (
+  <option key={zone}>{zone}</option>
+));
+
+function Timezone(props: { value: string; change: (value: string) => void }) {
+  return (
+    <label className="flow-field">
+      Time zone
+      <select
+        value={props.value}
+        onChange={(event) => props.change(event.target.value)}
+      >
+        {zones}
+      </select>
+    </label>
+  );
+}
 
 function Community(props: { step: FlowAction | FlowTrigger }) {
   const { pieceModel: piece } = piecesHooks.usePieceModelForStepSettings({
@@ -90,9 +109,9 @@ function Branch(props: { step: RouterAction; editable: boolean }) {
     <fieldset disabled={!props.editable} className="flow-form">
       <label className="flow-field">
         Left operand
-        <input
+        <VeritlyInput
           value={condition.firstValue}
-          onChange={(event) => update('firstValue', event.target.value)}
+          change={(value) => update('firstValue', value)}
         />
       </label>
       <label className="flow-field">
@@ -111,9 +130,9 @@ function Branch(props: { step: RouterAction; editable: boolean }) {
       {'secondValue' in condition && (
         <label className="flow-field">
           Right operand
-          <input
+          <VeritlyInput
             value={condition.secondValue}
-            onChange={(event) => update('secondValue', event.target.value)}
+            change={(value) => update('secondValue', value)}
           />
         </label>
       )}
@@ -284,7 +303,7 @@ function Native(props: NativeProps) {
   const field = (key: string, label: string, type = 'text') => (
     <label className="flow-field" key={key}>
       {label}
-      <input
+      <VeritlyInput
         type={type}
         required
         readOnly={key === 'revision'}
@@ -293,10 +312,14 @@ function Native(props: NativeProps) {
             ? input[key]
             : ''
         }
-        onChange={(event) =>
+        change={(value) =>
           update(
             key,
-            type === 'number' ? event.target.valueAsNumber : event.target.value,
+            type === 'number'
+              ? value === ''
+                ? Number.NaN
+                : Number(value)
+              : value,
           )
         }
       />
@@ -330,17 +353,10 @@ function Native(props: NativeProps) {
     </label>
   );
   const timezone = (
-    <label className="flow-field">
-      Time zone
-      <select
-        value={typeof input.timezone === 'string' ? input.timezone : 'UTC'}
-        onChange={(event) => update('timezone', event.target.value)}
-      >
-        {['UTC', ...Intl.supportedValuesOf('timeZone')].map((zone) => (
-          <option key={zone}>{zone}</option>
-        ))}
-      </select>
-    </label>
+    <Timezone
+      value={typeof input.timezone === 'string' ? input.timezone : 'UTC'}
+      change={(value) => update('timezone', value)}
+    />
   );
   const receipt = (key: string, label: string, action: string) => (
     <label className="flow-field">
@@ -434,10 +450,10 @@ function Native(props: NativeProps) {
           <label className="flow-field">
             Every
             <div className="flow-inline">
-              <input
+              <VeritlyInput
                 type="number"
-                min="1"
-                max="60"
+                min={1}
+                max={60}
                 value={
                   input.cronExpression === '0 * * * *'
                     ? 60
@@ -447,8 +463,8 @@ function Native(props: NativeProps) {
                     ? input.minutes
                     : ''
                 }
-                onChange={(event) => {
-                  const minutes = event.target.valueAsNumber;
+                change={(value) => {
+                  const minutes = value === '' ? Number.NaN : Number(value);
                   if (
                     !Number.isInteger(minutes) ||
                     minutes < 1 ||
@@ -588,11 +604,12 @@ function Native(props: NativeProps) {
       {kind === 'ask_person' && (
         <label className="flow-field">
           Question
-          <textarea
+          <VeritlyInput
+            multiline
             rows={5}
             maxLength={4000}
             value={typeof input.question === 'string' ? input.question : ''}
-            onChange={(event) => update('question', event.target.value)}
+            change={(value) => update('question', value)}
           />
           <span>
             The runner answers in the run timeline. The answer is available to
@@ -605,10 +622,11 @@ function Native(props: NativeProps) {
           {receipt('query', 'Model query', 'query_model')}
           <label className="flow-field">
             Instructions
-            <textarea
+            <VeritlyInput
+              multiline
               rows={6}
               value={typeof input.prompt === 'string' ? input.prompt : ''}
-              onChange={(event) => update('prompt', event.target.value)}
+              change={(value) => update('prompt', value)}
             />
           </label>
           <label className="flow-field">
@@ -739,7 +757,11 @@ export function VeritlyInspector(props: NativeProps & { close: () => void }) {
         </button>
       </header>
       {props.step.type === FlowActionType.ROUTER ? (
-        <Branch step={props.step} editable={props.editable} />
+        <Branch
+          key={props.step.name}
+          step={props.step}
+          editable={props.editable}
+        />
       ) : kind === 'community' ? (
         <Community step={props.step} />
       ) : (

@@ -1,5 +1,5 @@
 type Store = {
-  getState(): { saving: boolean };
+  getState(): { saving: boolean; flushOperations(): void };
   subscribe(watch: (state: { saving: boolean }) => void): VoidFunction;
 };
 
@@ -10,6 +10,7 @@ export class ActivepiecesSave {
     const active = document.activeElement;
     const editing = active instanceof HTMLElement && active.isContentEditable;
     if (active instanceof HTMLElement) active.blur();
+    this.store.getState().flushOperations();
     if (!editing && !this.store.getState().saving) return;
     event.preventDefault();
     event.returnValue = '';
@@ -22,6 +23,7 @@ export class ActivepiecesSave {
     const active = document.activeElement;
     if (active instanceof HTMLElement) active.blur();
     await new Promise<void>((done) => setTimeout(done, 0));
+    this.store.getState().flushOperations();
     if (!this.store.getState().saving) return;
     await new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => {

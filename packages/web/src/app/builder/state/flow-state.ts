@@ -9,7 +9,6 @@ import {
   isNil,
   StepSettings,
   FlowTriggerType,
-  debounce,
 } from '@activepieces/shared';
 import { QueryClient } from '@tanstack/react-query';
 import { StoreApi } from 'zustand';
@@ -32,6 +31,7 @@ export type FlowState = {
   outputSampleData: Record<string, unknown | undefined>;
   inputSampleData: Record<string, unknown | undefined>;
   saving: boolean;
+  flushOperations: VoidFunction;
   renameFlowClientSide: (newName: string) => void;
   moveToFolderClientSide: (folderId: string) => void;
   applyOperation: (
@@ -86,14 +86,30 @@ export const createFlowState = (
   set: StoreApi<BuilderState>['setState'],
 ): FlowState => {
   const flowUpdatesQueue = new PromiseQueue();
-  const debouncedAddToFlowUpdatesQueue = debounce(
-    (updateRequest: () => Promise<void>) => {
-      flowUpdatesQueue.add(updateRequest);
-    },
-    1000,
-  );
+  const pending = new Map<
+    string,
+    { timer: ReturnType<typeof setTimeout>; run: () => Promise<void> }
+  >();
+  const flush = () => {
+    pending.forEach((item, key) => {
+      clearTimeout(item.timer);
+      pending.delete(key);
+      flowUpdatesQueue.add(item.run);
+    });
+  };
+  const defer = (key: string, run: () => Promise<void>) => {
+    clearTimeout(pending.get(key)?.timer);
+    pending.set(key, {
+      run,
+      timer: setTimeout(() => {
+        pending.delete(key);
+        flowUpdatesQueue.add(run);
+      }, 1000),
+    });
+  };
   return {
     saving: false,
+    flushOperations: flush,
     outputSampleData: initialState.outputSampleData,
     inputSampleData: initialState.inputSampleData,
     flow: initialState.flow,
@@ -206,7 +222,7 @@ export const createFlowState = (
                   id: serverFlowVersion.id,
                   state: serverFlowVersion.state,
                 },
-                saving: flowUpdatesQueue.size() !== 0,
+                saving: pending.size !== 0 || flowUpdatesQueue.size() !== 0,
               };
             });
             onSuccess?.();
@@ -218,24 +234,23 @@ export const createFlowState = (
 
         switch (operation.type) {
           case FlowOperationType.SAVE_SAMPLE_DATA: {
+            flush();
             flowUpdatesQueue.add(updateRequest);
             break;
           }
           case FlowOperationType.UPDATE_TRIGGER:
           case FlowOperationType.UPDATE_ACTION: {
-            debouncedAddToFlowUpdatesQueue(
-              operation.request.name,
-              updateRequest,
-            );
+            defer(operation.request.name, updateRequest);
             break;
           }
           case FlowOperationType.UPDATE_NOTE:
           case FlowOperationType.DELETE_NOTE:
           case FlowOperationType.ADD_NOTE: {
-            debouncedAddToFlowUpdatesQueue(operation.request.id, updateRequest);
+            defer(operation.request.id, updateRequest);
             break;
           }
           case FlowOperationType.DELETE_ACTION: {
+            flush();
             const inputSampleData = { ...state.inputSampleData };
             const outputSampleData = { ...state.outputSampleData };
             operation.request.names.forEach((name) => {
@@ -253,6 +268,7 @@ export const createFlowState = (
             break;
           }
           default: {
+            flush();
             flowUpdatesQueue.add(updateRequest);
           }
         }
