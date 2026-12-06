@@ -28,11 +28,6 @@ import {
 import { useContext, useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
 
-import { VeritlyGraph } from './veritly-graph';
-import { VeritlyInspector } from './veritly-inspector';
-import { ActivepiecesSave } from './veritly-save';
-import { VeritlyTools } from './veritly-tools';
-
 import {
   BuilderStateContext,
   useBuilderStateContext,
@@ -40,6 +35,11 @@ import {
 import { useSocket } from '@/components/providers/socket-provider';
 import { flowRunsApi, flowRunUtils } from '@/features/flow-runs';
 import { flowsApi, flowHooks } from '@/features/flows';
+
+import { VeritlyGraph } from './veritly-graph';
+import { VeritlyInspector } from './veritly-inspector';
+import { ActivepiecesSave } from './veritly-save';
+import { VeritlyTools } from './veritly-tools';
 
 function failure(input: { error: unknown; message?: string }) {
   const parsed = tryParseFriendlyPieceError(input.error);
