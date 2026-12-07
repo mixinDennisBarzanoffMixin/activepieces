@@ -534,7 +534,7 @@ function Native(props: NativeProps) {
       )}
       {(kind === 'query_model' || kind === 'threshold') && (
         <>
-          <label className="flow-field">
+          <label className="flow-field" data-flow-field="model">
             Published model
             <select
               value={typeof input.model === 'string' ? input.model : ''}
@@ -674,7 +674,7 @@ function Native(props: NativeProps) {
       {kind === 'sheet' && (
         <>
           {receipt('agent', 'AI task', 'ai_agent')}
-          <label className="flow-field">
+          <label className="flow-field" data-flow-field="file">
             Workbook
             <select
               value={typeof input.file === 'string' ? input.file : ''}

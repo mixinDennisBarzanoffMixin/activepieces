@@ -5,6 +5,7 @@ import {
   flowStructureUtil,
 } from '@activepieces/shared';
 import { z } from 'zod';
+import { useEffect } from 'react';
 
 import { useBuilderStateContext } from '@/app/builder/builder-hooks';
 
@@ -60,6 +61,26 @@ export function VeritlyRecipe() {
     state.selectStepByName,
   ]);
   const fields = setup({ metadata: flow.metadata, version });
+  useEffect(() => {
+    const field = setup({ metadata: flow.metadata, version })?.[0];
+    if (!field) return;
+    select(field.step);
+    const focus = () => {
+      const node = document.querySelector(
+        `[data-flow-field="${CSS.escape(field.field)}"]`,
+      );
+      const control = node?.querySelector<HTMLElement>(
+        'input:not([disabled]):not([aria-hidden="true"]), select:not([disabled]), textarea:not([disabled]), button[role="combobox"]:not([disabled]), [contenteditable="true"]',
+      );
+      if (!control) return;
+      control.focus();
+      observer.disconnect();
+    };
+    const observer = new MutationObserver(focus);
+    observer.observe(document.body, { childList: true, subtree: true });
+    focus();
+    return () => observer.disconnect();
+  }, [flow.id]);
   if (!fields) return null;
   return (
     <div className="flow-notice" aria-label="Recipe setup">

@@ -54,7 +54,7 @@ function AutoFormFieldWrapper({
       property={property ?? null}
       dynamicInputModeToggled={dynamicInputModeToggled}
     >
-      <FormItem className="flex flex-col">
+      <FormItem className="flex flex-col" data-flow-field={propertyName}>
         {(!hideLabel || placeBeforeLabelText) && (
           <FormLabel className="flex items-center gap-1 h-7.5 max-h-7.5">
             {placeBeforeLabelText && !dynamicInputModeToggled && children}
