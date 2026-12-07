@@ -8,6 +8,7 @@ import {
   FlowTrigger,
   FlowTriggerType,
   FlowStatus,
+  FlowVersionState,
   RouterAction,
   RouterActionSettingsWithValidation,
   flowStructureUtil,
@@ -29,9 +30,10 @@ import { piecesApi, piecesHooks, formUtils } from '@/features/pieces';
 import { catalog } from './veritly-catalog';
 import { graph } from './veritly-graph';
 import { VeritlyHook } from './veritly-hook';
-import { VeritlyPreview } from './veritly-preview';
-import { ActivepiecesSave } from './veritly-save';
 import { VeritlyInput } from './veritly-input';
+import { VeritlyPreview } from './veritly-preview';
+import { setup } from './veritly-recipe';
+import { ActivepiecesSave } from './veritly-save';
 
 const zones = ['UTC', ...Intl.supportedValuesOf('timeZone')].map((zone) => (
   <option key={zone}>{zone}</option>
@@ -405,6 +407,21 @@ function Native(props: NativeProps) {
         <label className="flow-check">
           <input
             type="checkbox"
+            disabled={
+              Boolean(
+                setup({
+                  metadata: flow.metadata,
+                  version: store.getState().flowVersion,
+                }),
+              ) &&
+              (store.getState().flowVersion.state !== FlowVersionState.LOCKED ||
+                Boolean(
+                  setup({
+                    metadata: flow.metadata,
+                    version: store.getState().flowVersion,
+                  })?.length,
+                ))
+            }
             checked={flow.status === 'ENABLED'}
             onChange={(event) => {
               const enabled = event.target.checked;
@@ -447,42 +464,58 @@ function Native(props: NativeProps) {
       )}
       {kind === 'schedule' && step.type !== FlowTriggerType.EMPTY && (
         <>
-          <label className="flow-field">
-            Every
-            <div className="flow-inline">
+          {typeof input.cronExpression === 'string' &&
+          !/^(0|\*\/\d+) \* \* \* \*$/.test(input.cronExpression) ? (
+            <label className="flow-field">
+              Schedule (cron)
               <VeritlyInput
-                type="number"
-                min={1}
-                max={60}
-                value={
-                  input.cronExpression === '0 * * * *'
-                    ? 60
-                    : typeof input.cronExpression === 'string'
-                    ? Number(input.cronExpression.match(/\*\/(\d+)/)?.[1])
-                    : typeof input.minutes === 'number'
-                    ? input.minutes
-                    : ''
-                }
-                change={(value) => {
-                  const minutes = value === '' ? Number.NaN : Number(value);
-                  if (
-                    !Number.isInteger(minutes) ||
-                    minutes < 1 ||
-                    minutes > 60
-                  ) {
-                    fail('Choose 1–60 minutes.');
-                    return;
-                  }
-                  fail('');
-                  update(
-                    'cronExpression',
-                    minutes === 60 ? '0 * * * *' : `*/${minutes} * * * *`,
-                  );
-                }}
+                required
+                value={input.cronExpression}
+                change={(value) => update('cronExpression', value)}
               />
-              <span>minutes</span>
-            </div>
-          </label>
+              <small>
+                Minute, hour, day of month, month, day of week. For example, 0 9
+                * * 1 runs Mondays at 09:00.
+              </small>
+            </label>
+          ) : (
+            <label className="flow-field">
+              Every
+              <div className="flow-inline">
+                <VeritlyInput
+                  type="number"
+                  min={1}
+                  max={60}
+                  value={
+                    input.cronExpression === '0 * * * *'
+                      ? 60
+                      : typeof input.cronExpression === 'string'
+                      ? Number(input.cronExpression.match(/\*\/(\d+)/)?.[1])
+                      : typeof input.minutes === 'number'
+                      ? input.minutes
+                      : ''
+                  }
+                  change={(value) => {
+                    const minutes = value === '' ? Number.NaN : Number(value);
+                    if (
+                      !Number.isInteger(minutes) ||
+                      minutes < 1 ||
+                      minutes > 60
+                    ) {
+                      fail('Choose 1–60 minutes.');
+                      return;
+                    }
+                    fail('');
+                    update(
+                      'cronExpression',
+                      minutes === 60 ? '0 * * * *' : `*/${minutes} * * * *`,
+                    );
+                  }}
+                />
+                <span>minutes</span>
+              </div>
+            </label>
+          )}
           {timezone}
         </>
       )}

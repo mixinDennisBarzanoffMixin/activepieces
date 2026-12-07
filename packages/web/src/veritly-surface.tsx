@@ -3,6 +3,7 @@ import './veritly-surface.css';
 import {
   FlowRetryStrategy,
   FlowOperationType,
+  FlowVersionState,
   UpdateRunProgressRequest,
   StepOutputStatus,
   tryParseFriendlyPieceError,
@@ -39,6 +40,7 @@ import { api } from '@/lib/api';
 import { VeritlyGraph } from './veritly-graph';
 import { VeritlyInspector } from './veritly-inspector';
 import { VeritlyQuestion } from './veritly-question';
+import { VeritlyRecipe, setup } from './veritly-recipe';
 import { ActivepiecesSave } from './veritly-save';
 import { VeritlyTools } from './veritly-tools';
 
@@ -418,10 +420,24 @@ export function VeritlySurface(props: {
         throw new Error(
           'Complete the highlighted step settings before running.',
         );
-      const saved = await flowsApi.update(flow.id, {
-        type: FlowOperationType.LOCK_FLOW,
-        request: {},
-      });
+      if (
+        setup({ metadata: current.metadata, version: current.version })?.length
+      )
+        throw new Error(
+          'Complete the required recipe settings before running.',
+        );
+      if (
+        setup({ metadata: current.metadata, version: current.version }) &&
+        current.version.state !== FlowVersionState.LOCKED
+      )
+        throw new Error('Save this recipe before running it.');
+      const saved =
+        current.version.state === FlowVersionState.LOCKED
+          ? current
+          : await flowsApi.update(flow.id, {
+              type: FlowOperationType.LOCK_FLOW,
+              request: {},
+            });
       store.getState().setFlow(saved);
       clear(props.editable);
       store.getState().setVersion(saved.version, false);
@@ -487,7 +503,13 @@ export function VeritlySurface(props: {
           )}
           <button
             className="flow-primary"
-            disabled={!props.editable || action.isPending || starting}
+            disabled={
+              !props.editable ||
+              action.isPending ||
+              starting ||
+              (Boolean(setup({ metadata: flow.metadata, version })) &&
+                version.state !== FlowVersionState.LOCKED)
+            }
             onClick={() => action.mutate('run')}
           >
             <Play size={14} />
@@ -522,6 +544,7 @@ export function VeritlySurface(props: {
           {error}
         </p>
       )}
+      {tab === 'builder' && <VeritlyRecipe />}
       {tab === 'builder' ? (
         <div className="flow-workspace">
           <VeritlyGraph />

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+/* eslint-disable testing-library/no-unnecessary-act -- React DOM roots require act; these are not Testing Library render calls. */
 
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';

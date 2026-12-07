@@ -102,6 +102,16 @@ export const veritlyAutomationController: FastifyPluginAsyncZod = async (app) =>
             body: z.object({
                 path: z.string().min(1),
                 displayName: z.string().min(1),
+                recipe: z.object({
+                    id: z.string().min(1).max(120),
+                    setup: z.array(z.object({
+                        step: z.string().min(1).max(120),
+                        piece: z.string().min(1).max(120),
+                        action: z.string().min(1).max(120),
+                        field: z.string().min(1).max(120),
+                        label: z.string().min(1).max(120),
+                    }).strict()).max(64),
+                }).strict().optional(),
             }),
             response: {
                 [StatusCodes.CREATED]: z.object({
@@ -110,6 +120,7 @@ export const veritlyAutomationController: FastifyPluginAsyncZod = async (app) =>
                     displayName: z.string(),
                 }),
                 [StatusCodes.FORBIDDEN]: ErrorResponse,
+                [StatusCodes.CONFLICT]: ErrorResponse,
                 [StatusCodes.BAD_REQUEST]: ErrorResponse,
                 [StatusCodes.UNAUTHORIZED]: ErrorResponse,
                 [StatusCodes.SERVICE_UNAVAILABLE]: ErrorResponse,
@@ -127,34 +138,38 @@ export const veritlyAutomationController: FastifyPluginAsyncZod = async (app) =>
             veritlyProjectId,
         })
         const project = ctx.project
-        const flows = await listing({ project: project.id, log: request.log })
-        const existing = flows.find((item) => flowPath(item, veritlyProjectId) === request.body.path)
-        const externalId = flowExternalId(veritlyProjectId, request.body.path)
-        const flow = existing ? existing : await flowService(request.log).create({
-            projectId: project.id,
-            externalId,
-            ownerId: ctx.user.id,
-            request: {
+        return distributedLock(request.log).runExclusive({ key: `flow-create-${project.id}`, timeoutInSeconds: 5, fn: async () => {
+            const flows = await listing({ project: project.id, log: request.log })
+            const existing = flows.find((item) => flowPath(item, veritlyProjectId) === request.body.path)
+            if (existing) return reply.status(StatusCodes.CONFLICT).send({ error: 'A flow already uses this path. Choose another name.' })
+            const externalId = flowExternalId(veritlyProjectId, request.body.path)
+            const flow = await flowService(request.log).create({
                 projectId: project.id,
-                displayName: request.body.displayName,
-                metadata: {
-                    veritly: {
-                        path: request.body.path,
-                        projectId: veritlyProjectId,
-                        creatorUserId: session.user.id,
-                        runnerUserId: session.user.id,
-                        actors: {},
+                externalId,
+                ownerId: ctx.user.id,
+                request: {
+                    projectId: project.id,
+                    displayName: request.body.displayName,
+                    metadata: {
+                        veritly: {
+                            path: request.body.path,
+                            projectId: veritlyProjectId,
+                            creatorUserId: session.user.id,
+                            runnerUserId: session.user.id,
+                            actors: {},
+                            ...(request.body.recipe ? { recipe: request.body.recipe } : {}),
+                        },
                     },
                 },
-            },
-        })
+            })
 
-        await binding(request.log).consent(request, flow.id, project.id, session.user.id)
-        return reply.status(StatusCodes.CREATED).send({
-            path: request.body.path,
-            flowId: flow.id,
-            displayName: flow.version.displayName,
-        })
+            await binding(request.log).consent(request, flow.id, project.id, session.user.id)
+            return reply.status(StatusCodes.CREATED).send({
+                path: request.body.path,
+                flowId: flow.id,
+                displayName: flow.version.displayName,
+            })
+        } })
     })
 
     app.patch('/automations/:flowId', {
