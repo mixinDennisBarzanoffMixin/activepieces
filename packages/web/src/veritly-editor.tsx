@@ -48,7 +48,10 @@ export type VeritlyAutomationEditorProps = {
   services: { data: string; office: string };
   theme: 'light' | 'dark';
   people: Record<string, string>;
-  history?: { version: string; changed: string[] };
+  history?: {
+    version: string;
+    changed: { id: string; kind: 'Added' | 'Removed' | 'Edited' }[];
+  };
 };
 
 type RootProps = VeritlyAutomationEditorProps & {
