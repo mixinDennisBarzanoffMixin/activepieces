@@ -578,7 +578,11 @@ function Native(props: NativeProps) {
               Publish a model in the Model tab, then refresh this list.
             </p>
           )}
-          {field('revision', 'Published revision', 'number')}
+          <details>
+            <summary>Advanced</summary>
+            {field('revision', 'Published version', 'number')}
+            <small>Uses the latest published version when you choose a model.</small>
+          </details>
           {kind === 'query_model' ? (
             <>
               {array('measures', 'Measures', model.data?.model.measures || [])}

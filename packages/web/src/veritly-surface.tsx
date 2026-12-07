@@ -34,7 +34,7 @@ import {
 } from '@/app/builder/builder-hooks';
 import { useSocket } from '@/components/providers/socket-provider';
 import { flowRunsApi, flowRunUtils } from '@/features/flow-runs';
-import { flowsApi, flowHooks } from '@/features/flows';
+import { flowsApi } from '@/features/flows';
 import { api } from '@/lib/api';
 
 import { VeritlyGraph } from './veritly-graph';
@@ -127,7 +127,6 @@ function Timeline(props: {
   active: boolean;
   editable: boolean;
   retry: () => void;
-  cancel: () => void;
   busy: boolean;
 }) {
   const version = useBuilderStateContext((state) => state.flowVersion);
@@ -207,7 +206,6 @@ function Timeline(props: {
                 status={props.run.status}
                 editable={props.editable}
                 active={props.active}
-                cancel={props.cancel}
                 busy={props.busy}
               />
               <VeritlyTools
@@ -259,10 +257,6 @@ export function VeritlySurface(props: {
     .parse(flow.metadata);
   const person = meta.veritly.runnerUserId || meta.veritly.creatorUserId;
   const runner = props.people[person] || person;
-  const versions = flowHooks.useListFlowVersions(flow.id);
-  const revision = versions.data?.data.findIndex(
-    (item) => item.id === version.id,
-  );
   const list = useQuery({
     enabled: props.active,
     queryKey: ['veritly-runs', flow.id],
@@ -413,7 +407,6 @@ export function VeritlySurface(props: {
         store.getState().setFlow(saved);
         store.getState().setVersion(saved.version, false);
         store.getState().setReadOnly(!props.editable);
-        await versions.refetch();
         return;
       }
       if (!current.version.valid)
@@ -486,11 +479,6 @@ export function VeritlySurface(props: {
         <h1 title={version.displayName}>{version.displayName}</h1>
         <span className="flow-meta" title={`Runs as ${runner}`}>
           Runs as {runner}
-        </span>
-        <span className="flow-meta">
-          {revision === undefined || revision < 0
-            ? `Saved version ${version.id.slice(0, 7)}`
-            : `Revision ${versions.data!.data.length - revision}`}
         </span>
         <div className="flow-actions">
           {tab === 'builder' && (
@@ -647,7 +635,6 @@ export function VeritlySurface(props: {
                 active={props.active}
                 editable={props.editable}
                 retry={() => action.mutate('retry')}
-                cancel={() => action.mutate('cancel')}
                 busy={action.isPending}
               />
             ) : (

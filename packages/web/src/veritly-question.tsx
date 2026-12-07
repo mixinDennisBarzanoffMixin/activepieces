@@ -15,7 +15,6 @@ function Answer(props: {
   run: string;
   question: { id: string; text: string };
   editable: boolean;
-  cancel: () => void;
   busy: boolean;
 }) {
   const key = `flow-answer:${props.run}:${props.question.id}`;
@@ -65,13 +64,6 @@ function Answer(props: {
           />
           <div className="flow-actions">
             <button
-              type="button"
-              disabled={props.busy || action.isPending || fence.current}
-              onClick={props.cancel}
-            >
-              Cancel run
-            </button>
-            <button
               className="flow-primary"
               disabled={
                 props.busy || action.isPending || fence.current || !draft.trim()
@@ -104,7 +96,6 @@ export function VeritlyQuestion(props: {
   status: string;
   editable: boolean;
   active: boolean;
-  cancel: () => void;
   busy: boolean;
 }) {
   const result = useQuery({
