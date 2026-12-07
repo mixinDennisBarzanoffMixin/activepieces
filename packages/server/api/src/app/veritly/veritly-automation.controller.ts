@@ -14,6 +14,7 @@ import {
     resolveVeritlySession,
 } from './veritly-auth'
 import { writer } from './veritly-writer'
+import { previews } from './history-previews'
 
 const ErrorResponse = z.object({ error: z.string() })
 const Automation = z.object({ path: z.string(), flowId: z.string(), displayName: z.string() })
@@ -24,6 +25,7 @@ async function listing(input: { project: string, log: Parameters<typeof flowServ
 }
 
 export const veritlyAutomationController: FastifyPluginAsyncZod = async (app) => {
+    await app.register(previews)
     app.post('/automations/:flowId/versions/:version/name', {
         schema: {
             params: z.object({ flowId: z.string().min(1), version: z.string().min(1) }),
