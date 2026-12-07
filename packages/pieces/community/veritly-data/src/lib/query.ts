@@ -13,7 +13,8 @@ export const query = createAction({
     },
     async run(ctx) {
         const ctrl = new AbortController()
-        const timer = setTimeout(() => ctrl.abort(), 5000)
+        // Outlasts the data service's background query deadline, so its typed refusal arrives.
+        const timer = setTimeout(() => ctrl.abort(), 55000)
         const res = await fetch(new URL('v1/veritly/worker/activities', ctx.server.apiUrl.endsWith('/') ? ctx.server.apiUrl : `${ctx.server.apiUrl}/`), {
             method: 'POST',
             redirect: 'error',

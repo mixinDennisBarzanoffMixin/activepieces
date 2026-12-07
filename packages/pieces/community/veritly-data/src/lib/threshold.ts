@@ -18,7 +18,7 @@ function polling(ctx: Pick<Context, 'server' | 'step' | 'propsValue' | 'testing'
         strategy: DedupeStrategy.LAST_ITEM as const,
         items: async () => {
             const ctrl = new AbortController()
-            const timer = setTimeout(() => ctrl.abort(), 5000)
+            const timer = setTimeout(() => ctrl.abort(), 55000)
             const res = await fetch(new URL('v1/veritly/worker/thresholds', ctx.server.apiUrl.endsWith('/') ? ctx.server.apiUrl : `${ctx.server.apiUrl}/`), {
                 method: 'POST', redirect: 'error', signal: ctrl.signal,
                 headers: { authorization: `Bearer ${ctx.server.token}`, 'content-type': 'application/json' },
