@@ -1,7 +1,21 @@
 import { describe, expect, test } from 'bun:test'
 import { DataClientError, data } from '../src/lib/client'
+import { native } from '../src/lib/native'
 
 describe('Veritly Data automation client', () => {
+  test('preserves native refresh authentication and permission failures', async () => {
+    for (const [status, code] of [[401, 'authentication'], [403, 'denied']] as const) {
+      const server = Bun.serve({
+        port: 0,
+        fetch() {
+          return Response.json({ code, message: 'The source rejected the refresh.' }, { status })
+        },
+      })
+      const request = native.call({ server: context(server.port), path: 'refreshes', body: {} })
+      await expect(request).rejects.toMatchObject({ __apErrorVersion: 1, code, status })
+      server.stop(true)
+    }
+  })
   test('decodes ETL pages through the current worker route', async () => {
     const server = Bun.serve({
       port: 0,
