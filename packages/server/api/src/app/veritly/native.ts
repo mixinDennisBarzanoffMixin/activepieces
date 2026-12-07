@@ -1,16 +1,17 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { lookup } from 'node:dns/promises'
 import { safeHttp } from '@activepieces/server-utils'
-import type { QuerySpec, RunDraftSemanticQuery } from '@veritly/contracts'
+import type { ChartSpec, QuerySpec, RunDraftSemanticQuery } from '@veritly/contracts'
 import { dataRoutes, decodeDataRouteError, decodeRouteResponse } from '@veritly/contracts/client'
-import { snapshot } from '@veritly/report-export'
+import { strict } from '@veritly/contracts/zod'
+import { snapshot, print, execute, batch, ExportError } from '@veritly/report-export'
 import type { FastifyBaseLogger } from 'fastify'
 import { z } from 'zod'
 import { projectRepo } from '../project/project-repo'
 import { binding } from './binding'
 
 const resource = z.object({ kind: z.enum(['dataset', 'model']), id: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/), revision: z.number().int().positive() }).strict()
-const page = z.object({ id: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/), revision: z.number().int().positive(), page: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/) }).strict()
+const page = z.object({ surface: z.enum(['report', 'dashboard']), id: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/), revision: z.number().int().positive(), page: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/).optional(), format: z.enum(['pdf', 'png']) }).strict()
 
 class Client {
     constructor(private readonly ctx: Scope & { mapped: string }) {}
@@ -59,13 +60,69 @@ class Client {
     }
 
     async export(input: z.infer<typeof page>) {
+        if (input.surface === 'dashboard') return this.dashboard(input)
+        if (!input.page) throw new ExportError('page_missing', 'Choose the saved report page to export.')
         const entry = await this.call({ route: 'data_report', id: input.id })
         if (entry.state !== 'ready') throw new Failure('conflict', 409, 'Upgrade the saved report before exporting it.')
         if (entry.report.revision !== input.revision) throw new Failure('conflict', 409, 'The saved report revision changed.')
-        return snapshot({ report: entry.report, page: input.page }, {
+        return snapshot({ report: entry.report, page: input.page, format: input.format }, {
             model: (id) => this.call({ route: 'data_published_semantic_model', id }),
             query: (id, body) => this.call({ route: 'data_run_semantic_query', id, body }),
         })
+    }
+
+    private async dashboard(input: z.infer<typeof page>) {
+        const record = await this.call({ route: 'data_dashboard', id: input.id })
+        if (record.revision !== input.revision) throw new Failure('conflict', 409, 'The saved dashboard revision changed.')
+        const grid = record.spec.grid
+        // Dashboards have a responsive grid, not a physical page. Export at 160 px per grid column.
+        const width = grid.columns * 160 + (grid.columns - 1) * grid.gap
+        const height = Math.max(1, ...record.spec.charts.map((tile) => tile.frame.row + tile.frame.height)) * (grid.row_height + grid.gap) - grid.gap
+        const visuals = await batch(record.spec.charts, async (tile) => {
+            if (tile.chart.kind === 'provider') throw new ExportError('provider_chart', `Dashboard tile ${tile.id} references an external provider chart without a native renderer.`)
+            const stored = tile.chart.kind === 'stored' ? await this.call({ route: 'data_chart', id: tile.chart.chart }) : undefined
+            if (tile.chart.kind === 'stored' && stored?.revision !== tile.chart.revision)
+                throw new ExportError('chart_revision', `Dashboard tile ${tile.id} references a chart revision that is no longer available.`)
+            const spec = tile.chart.kind === 'inline' ? tile.chart.spec : stored!.spec
+            return { chart: await this.chart(spec), title: tile.title === null ? spec.title : tile.title,
+                x: tile.frame.column * (160 + grid.gap), y: tile.frame.row * (grid.row_height + grid.gap),
+                width: tile.frame.width * (160 + grid.gap) - grid.gap,
+                height: tile.frame.height * (grid.row_height + grid.gap) - grid.gap }
+        })
+        return print({ title: record.spec.title, page: 'Dashboard', width, height, visuals }, input.format)
+    }
+
+    private async chart(spec: ChartSpec): Promise<ChartSpec> {
+        if (spec.data.kind === 'inline') return spec
+        if (spec.data.kind === 'semantic') {
+            const data = spec.data
+            const state = { rows: 0 }
+            const result = await execute({ expected_model_revision: data.revision, execution: { run: randomUUID(), report: null }, query: data.query },
+                async (body) => {
+                    const result = await this.call({ route: 'data_run_semantic_query', id: data.model, body })
+                    state.rows += result.rows.length
+                    if (state.rows > 10000) throw new ExportError('chart_result_limit', 'A dashboard chart exceeds the 10,000 row export limit. Filter its data.')
+                    return result
+                })
+            return { ...spec, data: { kind: 'inline', columns: result.columns, rows: result.rows.map((row) => Object.fromEntries(result.columns.map((name, index) => [name,
+                row[index] === null ? { kind: 'null' as const } : { kind: spec.encodings.some((item) => item.field === name && item.channel.kind === 'y') ? 'decimal' as const : 'text' as const, value: String(row[index]) },
+            ]))) } }
+        }
+        const query = spec.data.query
+        const analyses = await this.call({ route: 'data_analyses', id: '' })
+        const analysis = analyses.analyses.find((item) => JSON.stringify(strict.RunQuery.parse({ query: item.spec }).query) === JSON.stringify(strict.RunQuery.parse({ query }).query))
+        if (!analysis) throw new ExportError('analysis_missing', 'A dashboard query chart needs its saved Analysis before it can run.')
+        const job = await this.call({ route: 'data_run_analysis', id: analysis.id, body: { expected_revision: analysis.revision } })
+        const end = Date.now() + 5000
+        const finish = async (): Promise<ChartSpec> => {
+            const current = await this.call({ route: 'data_job', id: job.id })
+            if (current.state === 'succeeded' && current.result?.kind === 'analysis') return { ...spec, data: { kind: 'inline', columns: current.result.columns, rows: current.result.rows }, encodings: spec.encodings.map((item) => ({ ...item, aggregate: null })) }
+            if (current.state === 'failed' || current.state === 'cancelled') throw new ExportError('chart_query_failed', `The saved Analysis for chart ${spec.id} failed or was cancelled. Run or repair that Analysis before exporting.`)
+            if (Date.now() >= end) throw new ExportError('chart_query_timeout', 'A dashboard chart query did not finish within five seconds.')
+            await new Promise((resolve) => setTimeout(resolve, 100))
+            return finish()
+        }
+        return finish()
     }
 
     private async call<Name extends Route>(input: { route: Name, id: string, revision?: number, body?: unknown }) {
@@ -81,12 +138,16 @@ class Client {
         if (base.protocol !== 'http:' || !/^data-api\.[a-z0-9-]+\.svc\.cluster\.local$/.test(base.hostname) || base.port !== '8080' || base.pathname !== '/' || base.username || base.password || base.search || base.hash)
             throw new Failure('unavailable', 503, 'The native data service address is invalid.')
         const path = spec.path.replace('{project}', encodeURIComponent(this.ctx.mapped)).replace('{id}', encodeURIComponent(input.id)).replace('{revision}', String(input.revision))
+        const url = new URL(path, base)
+        if (input.route === 'data_analyses') url.searchParams.set('limit', '100')
         const agents = safeHttp.buildAgents({ allowList: (await lookup(base.hostname, { all: true })).map((entry) => entry.address) })
         // This fixed, Helm-owned service gets its own filtering agents, never a global private-network exception.
         const response = await safeHttp.axios.request({
-            url: new URL(path, base).toString(), method: spec.method, data: input.body,
+            url: url.toString(), method: spec.method, data: input.body,
             ...agents, timeout: 5000, maxRedirects: 0, maxBodyLength: 1024 * 1024, maxContentLength: 8 * 1024 * 1024,
-            headers: { 'x-veritly-project-id': this.ctx.mapped, 'x-veritly-workflow': token },
+            headers: { 'x-veritly-project-id': this.ctx.mapped, 'x-veritly-workflow': token,
+                ...(spec.idempotency === 'required_header' ? { 'idempotency-key': createHash('sha256').update(JSON.stringify([this.ctx.run, step])).digest('hex') } : {}),
+            },
             responseType: 'text', transformResponse: [(value: unknown) => value], validateStatus: () => true,
         }).catch(() => {
             throw new Failure('network', 503, 'The data service could not be reached.') 
@@ -95,7 +156,7 @@ class Client {
                 agents.httpAgent.destroy(); agents.httpsAgent.destroy() 
             })
         if (typeof response.data !== 'string') throw new Failure('unavailable', 503, 'The data service returned an invalid response.')
-        if (response.status !== 200) {
+        if (!spec.responses.statuses.some((status) => status === response.status)) {
             const error = decodeDataRouteError(input.route, response.status, response.data)
             if (error.code === 'source_failed' && 'cause' in error && typeof error.cause === 'string') throw source(error.cause)
             throw new Failure(error.code, response.status, `The data operation failed (${error.code}).`)
@@ -127,12 +188,13 @@ async function create(ctx: Scope) {
 }
 
 function failure(error: unknown) {
+    if (error instanceof ExportError) return { status: 422, code: error.code, message: error.message.slice(0, 512) }
     if (error instanceof Failure) return { status: error.status, code: error.code, message: error.message }
     // Export/compiler faults must not disclose source rows or provider response bodies.
-    return { status: 503, code: 'unavailable', message: 'The native action could not complete. Check the saved resource and supported export visuals.' }
+    return { status: 503, code: 'unavailable', message: 'The native action could not complete. Check the saved resource, source query and report renderer.' }
 }
 
 export const native = { create, failure, resource, page }
 
-type Route = 'data_dataset' | 'data_dataset_revision' | 'data_source_summary' | 'data_published_semantic_model' | 'data_run_semantic_query' | 'data_run_draft_semantic_query' | 'data_report'
+type Route = 'data_dataset' | 'data_dataset_revision' | 'data_source_summary' | 'data_published_semantic_model' | 'data_run_semantic_query' | 'data_run_draft_semantic_query' | 'data_report' | 'data_dashboard' | 'data_chart' | 'data_analyses' | 'data_run_analysis' | 'data_job'
 type Scope = { log: FastifyBaseLogger, flow: string, project: string, run: string, step: string, slot: string, claim: string }

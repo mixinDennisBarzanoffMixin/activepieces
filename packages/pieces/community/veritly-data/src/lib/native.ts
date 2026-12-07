@@ -4,7 +4,7 @@ import { z } from 'zod'
 
 async function call(input: { server: ServerContext, path: string, body: unknown }) {
     const response = await fetch(new URL(`v1/veritly/worker/${input.path}`, input.server.apiUrl.endsWith('/') ? input.server.apiUrl : `${input.server.apiUrl}/`), {
-        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(5000),
+        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(input.path === 'report-exports' ? 20000 : 5000),
         headers: { authorization: `Bearer ${input.server.token}`, 'content-type': 'application/json' },
         body: JSON.stringify(input.body),
     }).catch(() => { throw fault('timeout', 504, 'The native action exceeded its time limit or could not be reached.') })
