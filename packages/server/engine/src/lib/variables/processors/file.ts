@@ -37,7 +37,8 @@ function handleBase64File(propertyValue: string): ApFile | null {
 }
 
 async function handleUrlFile(path: string): Promise<ApFile | null> {
-    const fileResponse = await fetch(path)
+    const fileResponse = await fetch(path, { signal: AbortSignal.timeout(5000) })
+    if (!fileResponse.ok) throw new Error(`File download failed (${fileResponse.status}).`)
 
     const filename = getFileName(path, fileResponse.headers.get('content-disposition'), fileResponse.headers.get('content-type') ?? undefined) ?? 'unknown'
     const extension = filename.split('.').length > 1 ? filename.split('.').pop() : undefined

@@ -27,8 +27,13 @@ export const report = createAction({
         const bytes = ctx.propsValue.format === 'pdf' ? await pdf({ png, width: snapshot.width, height: snapshot.height }) : png
         if (bytes.length > 8 * 1024 * 1024) throw new Error('The exported file exceeds the 8 MiB limit.')
         const filename = `${snapshot.name}.${ctx.propsValue.format}`
-        const file = await ctx.files.write({ fileName: filename, data: Buffer.from(bytes) })
-        return { file, filename, format: ctx.propsValue.format, bytes: bytes.length, report: ctx.propsValue.id, revision: ctx.propsValue.revision, page: ctx.propsValue.page }
+        const stored = new URL(await ctx.files.write({ fileName: filename, data: Buffer.from(bytes) }))
+        const match = stored.pathname.match(/\/api\/v1\/files\/([A-Za-z0-9_-]+)$/)
+        const token = stored.searchParams.get('token')
+        if (!match || !token) throw new Error('The exported file has no signed download receipt.')
+        const file = new URL(`v1/files/${match[1]}`, ctx.server.apiUrl.endsWith('/') ? ctx.server.apiUrl : `${ctx.server.apiUrl}/`)
+        file.searchParams.set('token', token)
+        return { file: file.toString(), filename, format: ctx.propsValue.format, bytes: bytes.length, report: ctx.propsValue.id, revision: ctx.propsValue.revision, page: ctx.propsValue.page }
     },
 })
 
