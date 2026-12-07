@@ -30,7 +30,9 @@ export const pieceCache = (log: FastifyBaseLogger) => {
         async loadRegistry(): Promise<PieceRegistryEntry[]> {
             const persistedRegistry = await loadPersistedRegistry()
             const devPieces = (await loadDevPiecesIfEnabled(log)).map(toRegistryEntry)
-            return [...persistedRegistry, ...devPieces]
+            const names = new Set(devPieces.map((piece) => piece.name))
+            // Installed fork packages own their official versions, including when a stale registry has a higher version.
+            return [...persistedRegistry.filter((piece) => piece.pieceType !== PieceType.OFFICIAL || !names.has(piece.name)), ...devPieces]
         },
 
         async invalidate(): Promise<void> {
