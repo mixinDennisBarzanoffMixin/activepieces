@@ -507,6 +507,7 @@ export function VeritlySurface(props: {
               !props.editable ||
               action.isPending ||
               starting ||
+              Boolean(setup({ metadata: flow.metadata, version })?.length) ||
               (Boolean(setup({ metadata: flow.metadata, version })) &&
                 version.state !== FlowVersionState.LOCKED)
             }
