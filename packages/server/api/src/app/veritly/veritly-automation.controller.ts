@@ -15,6 +15,7 @@ import {
 } from './veritly-auth'
 import { writer } from './veritly-writer'
 import { previews } from './history-previews'
+import { audit } from './audit'
 
 const ErrorResponse = z.object({ error: z.string() })
 const Automation = z.object({ path: z.string(), flowId: z.string(), displayName: z.string() })
@@ -247,6 +248,7 @@ export const veritlyAutomationController: FastifyPluginAsyncZod = async (app) =>
         const flow = await flowService(request.log).getOnePopulated({ id: request.params.flowId, projectId: project.id })
         if (!flow || !flowPath(flow, scope)) return { ok: true as const }
         if (flow.ownerId !== ctx.user.id) return denied()
+        await audit.flush(flow.id, request.log)
         await binding(request.log).revoke(request, flow.id, project.id)
         await flowService(request.log).delete({ id: flow.id, projectId: project.id })
         return { ok: true as const }
@@ -276,6 +278,7 @@ export const veritlyAutomationController: FastifyPluginAsyncZod = async (app) =>
             page.data
                 .filter((flow) => flow.ownerId === ctx.user.id && Boolean(flowPath(flow, scope)))
                 .map(async (flow) => {
+                    await audit.flush(flow.id, request.log)
                     await binding(request.log).revoke(request, flow.id, project.id)
                     await flowService(request.log).delete({ id: flow.id, projectId: project.id })
                 }),

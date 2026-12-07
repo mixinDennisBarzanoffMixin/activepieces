@@ -6,7 +6,7 @@ import { AuditFailure1802000000000 } from '../../../../src/app/database/migratio
 import { WebhookExpiry1803000000000 } from '../../../../src/app/database/migration/postgres/1803000000000-WebhookExpiry'
 import { ProjectRestore1807000000000 } from '../../../../src/app/database/migration/postgres/1807000000000-ProjectRestore'
 import { encryptUtils } from '../../../../src/app/helper/encryption'
-import { Delivery } from '../../../../src/app/veritly/audit'
+import { Delivery } from '../../../../src/app/veritly/audit-delivery'
 import { Expiries } from '../../../../src/app/veritly/expiry'
 
 const url = process.env.SERVER_POSTGRES_URL
@@ -92,6 +92,7 @@ it('fences edits and holds provisional restore audit until the coordinator finis
         await tx.query(`SELECT set_config('veritly.project_restore','restore',true)`)
         await tx.query(`INSERT INTO flow_version(id,"flowId","displayName",state,created,updated) VALUES('provisional','flow','Restored','LOCKED',now(),now())`)
     })
+    await expect(delivery.flush('flow', pino({ enabled: false }))).rejects.toThrow('Project restore is in progress')
     delivery.start(pino({ enabled: false }))
     await delivery.close()
     expect(await db.query(`SELECT delivered FROM veritly_audit_delivery WHERE payload->>'run'='provisional'`)).toEqual([{ delivered: null }])
@@ -99,6 +100,19 @@ it('fences edits and holds provisional restore audit until the coordinator finis
     delivery.start(pino({ enabled: false }))
     await delivery.close()
     expect(await db.query(`SELECT delivered IS NOT NULL delivered FROM veritly_audit_delivery WHERE payload->>'run'='provisional'`)).toEqual([{ delivered: true }])
+}, 5000)
+
+it('indexes a pending saved version synchronously before deletion can revoke its runner', async () => {
+    await db.query(`INSERT INTO flow(id,metadata) VALUES('flush','{"veritly":{"path":"flows/Flush.auto"}}')`)
+    await db.query(`INSERT INTO veritly_flow_binding VALUES('flush')`)
+    await db.query(`INSERT INTO flow_version(id,"flowId","displayName",state,created,updated) VALUES('flush-version','flush','Flush','LOCKED',now(),now())`)
+    const sent: string[] = []
+    const scoped = new Delivery({ db: () => db, send: async (_flow, payload) => { sent.push(payload.run) } })
+    await scoped.flush('flush', pino({ enabled: false }))
+    expect(sent).toEqual(['flush-version'])
+    expect(await db.query(`SELECT delivered IS NOT NULL delivered FROM veritly_audit_delivery WHERE "flowId"='flush'`)).toEqual([{ delivered: true }])
+    await scoped.flush('flush', pino({ enabled: false }))
+    expect(sent).toEqual(['flush-version'])
 }, 5000)
 
 it('captures safe failure metadata in the run transaction before retries or later run changes', async () => {
