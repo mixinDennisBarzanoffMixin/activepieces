@@ -91,6 +91,12 @@ export class ActivepiecesWorkspaceDriver
       this.#epoch.next(this.#epoch.value + 1);
       return this.#ready.promise;
     }
+    if (message.method === 'run') {
+      // The invoke reopens the editor, so the button may mount after this call.
+      window.sessionStorage.setItem('veritly-run', '1');
+      window.dispatchEvent(new Event('veritly-run'));
+      return;
+    }
     if (message.method !== 'appearance')
       throw new Error('Unknown flow editor operation');
     this.appearance(message.payload);
