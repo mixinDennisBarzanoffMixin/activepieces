@@ -29,11 +29,12 @@ export async function flowMutation(request: FastifyRequest) {
 }
 
 // Called inside the flow edit lock, against the exact snapshot being saved.
-export async function save(request: FastifyRequest, version: FlowVersion) {
+export async function save(request: FastifyRequest, version: FlowVersion, consent?: () => Promise<void>) {
     if (!request.projectId || request.principal.type !== PrincipalType.USER) return denied()
     await membership(request.log).assert({ principal: request.principal, projectId: request.projectId, permission: Permission.WRITE_FLOW })
     await connections.assert({ version, project: request.projectId, platform: request.principal.platform.id, person: request.principal.id })
-    await binding(request.log).consent(request, version.flowId, request.projectId, authority.scope(request.principal).person, true)
+    if (consent) await consent()
+    if (!consent) await binding(request.log).consent(request, version.flowId, request.projectId, authority.scope(request.principal).person, true)
     return authority.scope(request.principal).person
 }
 

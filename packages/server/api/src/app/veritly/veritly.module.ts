@@ -11,6 +11,7 @@ import { officeLease } from './office/office-inbox-service'
 import { officeOutbox } from './office/office-outbox'
 import { officeRegistrationCleanup } from './office/office-registration-cleanup'
 import { projects } from './projects'
+import { restores } from './project-restore'
 import { questions } from './questions'
 import { veritlyAutomationController } from './veritly-automation.controller'
 import { veritlyDataController } from './veritly-data.controller'
@@ -18,6 +19,7 @@ import { veritlyOfficeController } from './veritly-office.controller'
 
 export const veritlyModule: FastifyPluginAsyncZod = async (app) => {
     await app.register(projects)
+    await app.register(restores, { prefix: '/v1/veritly' })
     await app.register(lifecycle, { prefix: '/v1/veritly' })
     await app.register(activities, { prefix: '/v1/veritly' })
     await app.register(questions, { prefix: '/v1/veritly' })

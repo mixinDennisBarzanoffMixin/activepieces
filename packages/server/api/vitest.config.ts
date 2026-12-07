@@ -17,6 +17,7 @@ export default defineConfig({
   },
   resolve: {
     alias: {
+      '@veritly/report-export': path.resolve(__dirname, '../../../../app/src/context/file/features/analytics/export.ts'),
       '@veritly/contracts/client': path.resolve(__dirname, '../../../../veritly-contracts/typescript/src/client.ts'),
       '@veritly/contracts/zod': path.resolve(__dirname, '../../../../veritly-contracts/typescript/src/zod.ts'),
       '@veritly/contracts/schema': path.resolve(__dirname, '../../../../veritly-contracts/typescript/src/schema.ts'),

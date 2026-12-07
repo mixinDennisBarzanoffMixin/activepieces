@@ -5,6 +5,7 @@ import {
     Repository,
 } from 'typeorm'
 import { databaseConnection } from '../../database/database-connection'
+import { context } from './transaction'
 
 /**
  * If given an {@link EntityManager}, returns a {@link Repository} for the current transaction.
@@ -30,8 +31,9 @@ export const repoFactory = <T extends ObjectLiteral>(
     }
 
     const newInstance: RepoGetter<T> = (entityManager?: EntityManager) => {
+        const manager = entityManager || context.getStore()
         return (
-            entityManager?.getRepository(entityName) ??
+            manager?.getRepository(entityName) ??
       databaseConnection().getRepository(entityName)
         ) as Repository<T>
     }

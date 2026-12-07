@@ -37,7 +37,7 @@ export class Delivery {
         for (let count = 0; count < 16; count++) {
             const found = await this.opts.db().transaction(async (tx) => {
                 const rows: { id: string, flowId: string, payload: Payload }[] = await tx.query(
-                    'SELECT id,"flowId",payload FROM veritly_audit_delivery WHERE delivered IS NULL AND available<=now() ORDER BY id FOR UPDATE SKIP LOCKED LIMIT 1',
+                    'SELECT id,"flowId",payload FROM veritly_audit_delivery d WHERE delivered IS NULL AND available<=now() AND NOT EXISTS(SELECT 1 FROM veritly_project_restore r,jsonb_array_elements(r.items) s WHERE r.state IN (\'prepared\',\'committed\') AND s->>\'flow\'=d."flowId") ORDER BY id FOR UPDATE SKIP LOCKED LIMIT 1',
                 )
                 const row = rows[0]
                 if (!row) return false

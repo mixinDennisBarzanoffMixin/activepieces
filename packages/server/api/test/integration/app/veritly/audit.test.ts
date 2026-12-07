@@ -4,6 +4,7 @@ import { afterAll, beforeAll, expect, it } from 'vitest'
 import { AuditDelivery1801000000000 } from '../../../../src/app/database/migration/postgres/1801000000000-AuditDelivery'
 import { AuditFailure1802000000000 } from '../../../../src/app/database/migration/postgres/1802000000000-AuditFailure'
 import { WebhookExpiry1803000000000 } from '../../../../src/app/database/migration/postgres/1803000000000-WebhookExpiry'
+import { ProjectRestore1807000000000 } from '../../../../src/app/database/migration/postgres/1807000000000-ProjectRestore'
 import { encryptUtils } from '../../../../src/app/helper/encryption'
 import { Delivery } from '../../../../src/app/veritly/audit'
 import { Expiries } from '../../../../src/app/veritly/expiry'
@@ -28,6 +29,7 @@ beforeAll(async () => {
         CREATE TABLE waitpoint("flowRunId" varchar,type text)`.split(';')) await db.query(sql)
     await new AuditDelivery1801000000000().up(db.createQueryRunner())
     await new AuditFailure1802000000000().up(db.createQueryRunner())
+    await new ProjectRestore1807000000000().up(db.createQueryRunner())
     await db.query(`INSERT INTO flow VALUES('flow','{"veritly":{"path":"flows/Test.auto"}}')`)
     await db.query(`INSERT INTO veritly_flow_binding VALUES('flow')`)
 }, 5000)
@@ -80,6 +82,23 @@ it('captures person waits and restore provenance but excludes delay waits', asyn
         UPDATE flow SET metadata=jsonb_set(metadata,'{veritly,history}','{"version":"source"}')`.split(';')) await db.query(sql)
     expect(await db.query(`SELECT payload->>'run' run,payload->>'state' state FROM veritly_audit_delivery WHERE payload->>'state' IN ('waiting','restored') ORDER BY id`))
         .toEqual([{ run: 'person', state: 'waiting' }, { run: 'version', state: 'restored' }])
+}, 5000)
+
+it('fences edits and holds provisional restore audit until the coordinator finishes', async () => {
+    await db.query(`INSERT INTO veritly_project_restore VALUES('native','restore',repeat('a',64),'person','prepared','[{"flow":"flow"}]',NULL)`)
+    await expect(db.query(`UPDATE flow SET metadata=metadata WHERE id='flow'`)).rejects.toThrow('Project restore is in progress')
+    await expect(db.query(`INSERT INTO flow_version(id,"flowId",state,created,updated) VALUES('blocked','flow','DRAFT',now(),now())`)).rejects.toThrow('Project restore is in progress')
+    await db.transaction(async (tx) => {
+        await tx.query(`SELECT set_config('veritly.project_restore','restore',true)`)
+        await tx.query(`INSERT INTO flow_version(id,"flowId","displayName",state,created,updated) VALUES('provisional','flow','Restored','LOCKED',now(),now())`)
+    })
+    delivery.start(pino({ enabled: false }))
+    await delivery.close()
+    expect(await db.query(`SELECT delivered FROM veritly_audit_delivery WHERE payload->>'run'='provisional'`)).toEqual([{ delivered: null }])
+    await db.query(`UPDATE veritly_project_restore SET state='finished',items='[]' WHERE key='restore'`)
+    delivery.start(pino({ enabled: false }))
+    await delivery.close()
+    expect(await db.query(`SELECT delivered IS NOT NULL delivered FROM veritly_audit_delivery WHERE payload->>'run'='provisional'`)).toEqual([{ delivered: true }])
 }, 5000)
 
 it('captures safe failure metadata in the run transaction before retries or later run changes', async () => {
