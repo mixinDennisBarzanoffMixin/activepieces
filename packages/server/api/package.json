@@ -143,7 +143,7 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.app.json",
-    "serve": "cd ../../.. && npx tsx watch --clear-screen=false --exclude 'packages/pieces/**' --exclude 'packages/**/dist/**' --include 'packages/server/api/src/**' --include 'packages/shared/src/**' --include 'packages/server/utils/src/**' --include 'packages/pieces/framework/src/**' --include 'packages/pieces/common/src/**' --tsconfig packages/server/api/tsconfig.app.json packages/server/api/src/bootstrap.ts",
+    "serve": "cd ../../.. && npx tsx watch --clear-screen=false --exclude 'packages/pieces/**' --exclude 'packages/**/dist/**' --include 'packages/server/api/src/**' --include 'packages/shared/src/**' --include 'packages/server/utils/src/**' --include 'packages/pieces/framework/src/**' --include 'packages/pieces/common/src/**' --include '../app/src/context/file/features/analytics/export.ts' --include '../app/src/context/file/features/analytics/report/model.ts' --include '../app/src/context/file/features/analytics/report/runtime.ts' --include '../veritly-chart/src/**' --tsconfig packages/server/api/tsconfig.app.json packages/server/api/src/bootstrap.ts",
     "lint": "eslint 'src/**/*.ts'",
     "typecheck": "tsc -p tsconfig.check.json --noEmit",
     "test": "npm run test-ce",
