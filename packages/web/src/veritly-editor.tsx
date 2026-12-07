@@ -39,7 +39,6 @@ import { authenticationSession } from '@/lib/authentication-session';
 import { VeritlyBuilder } from './veritly-builder';
 import { VeritlyRuns } from './veritly-runs';
 import { ActivepiecesSave } from './veritly-save';
-import { VeritlyHistoryCanvas } from './veritly-history-canvas';
 
 export type VeritlyAutomationEditorProps = {
   flowId: string;
@@ -49,10 +48,6 @@ export type VeritlyAutomationEditorProps = {
   services: { data: string; office: string };
   theme: 'light' | 'dark';
   people: Record<string, string>;
-  history?: {
-    version: string;
-    changed: { id: string; kind: 'Added' | 'Removed' | 'Edited' }[];
-  };
   view?: 'runs';
   run?: string;
 };
@@ -64,7 +59,7 @@ type RootProps = VeritlyAutomationEditorProps & {
 };
 
 function VeritlyFlush(
-  props: Pick<RootProps, 'register'> & { enabled: boolean },
+  props: Pick<RootProps, 'register'> & { enabled: boolean }
 ) {
   const store = useContext(BuilderStateContext);
   if (!store) throw new Error('Missing Activepieces builder store');
@@ -94,30 +89,20 @@ function VeritlyAutomationEditor(props: RootProps) {
   }, [props.projectId]);
 
   const flow = useQuery<PopulatedFlow, Error>({
-    queryKey: [
-      'veritly-flow',
-      props.flowId,
-      props.projectId,
-      props.history?.version,
-    ],
-    queryFn: () =>
-      props.history
-        ? api.get<PopulatedFlow>(
-            `/v1/veritly/automations/${props.flowId}/history/${props.history.version}`,
-          )
-        : flowsApi.get(props.flowId),
+    queryKey: ['veritly-flow', props.flowId, props.projectId],
+    queryFn: () => flowsApi.get(props.flowId),
     gcTime: 0,
     retry: false,
     refetchOnWindowFocus: false,
   });
 
   const sample = sampleDataHooks.useSampleDataForFlow(
-    props.history ? undefined : flow.data?.version,
-    flow.data?.projectId,
+    flow.data?.version,
+    flow.data?.projectId
   );
   const input = sampleDataHooks.useSampleDataInputForFlow(
-    props.history ? undefined : flow.data?.version,
-    flow.data?.projectId,
+    flow.data?.version,
+    flow.data?.projectId
   );
 
   useEffect(() => {
@@ -126,7 +111,8 @@ function VeritlyAutomationEditor(props: RootProps) {
 
   if (
     flow.isLoading ||
-    (!props.history && (sample.isLoading || input.isLoading)) ||
+    sample.isLoading ||
+    input.isLoading ||
     permissions.isFetchingProjectRole
   ) {
     return (
@@ -147,8 +133,7 @@ function VeritlyAutomationEditor(props: RootProps) {
     );
   }
 
-  const readonly =
-    !!props.history || !permissions.checkAccess(Permission.WRITE_FLOW);
+  const readonly = !permissions.checkAccess(Permission.WRITE_FLOW);
   return (
     <ReactFlowProvider>
       <BuilderStateProvider
@@ -161,24 +146,20 @@ function VeritlyAutomationEditor(props: RootProps) {
         inputSampleData={input.data ?? {}}
       >
         <VeritlyFlush register={props.register} enabled={!readonly} />
-        {props.history ? (
-          <VeritlyHistoryCanvas changed={props.history.changed} />
-        ) : (
-          <VeritlyBuilder
-            active={props.active}
-            people={props.people}
-            editable={!readonly}
-            project={props.projectId}
-            services={props.services}
-          />
-        )}
+        <VeritlyBuilder
+          active={props.active}
+          people={props.people}
+          editable={!readonly}
+          project={props.projectId}
+          services={props.services}
+        />
       </BuilderStateProvider>
     </ReactFlowProvider>
   );
 }
 
 function VeritlySession(
-  props: React.PropsWithChildren<Pick<RootProps, 'projectId' | 'failed'>>,
+  props: React.PropsWithChildren<Pick<RootProps, 'projectId' | 'failed'>>
 ) {
   const [ready, setReady] = useState(false);
 
@@ -291,7 +272,9 @@ export default function VeritlyAutomationEditorRoot(props: RootProps) {
                 <SocketProvider>
                   <TooltipProvider>
                     <MemoryRouter
-                      key={`${props.view ?? 'flow'}:${props.flowId}:${props.run ?? ''}`}
+                      key={`${props.view ?? 'flow'}:${props.flowId}:${
+                        props.run ?? ''
+                      }`}
                       initialEntries={[
                         props.view === 'runs'
                           ? props.run
