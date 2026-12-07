@@ -120,6 +120,17 @@ function Actions(props: { people: Record<string, string>; editable: boolean }) {
     },
     onError: (err) => toast.error(err.message),
   });
+  const start = action.mutate;
+  useEffect(() => {
+    const run = () => {
+      if (!window.sessionStorage.getItem('veritly-run')) return;
+      window.sessionStorage.removeItem('veritly-run');
+      start('run');
+    };
+    run();
+    window.addEventListener('veritly-run', run);
+    return () => window.removeEventListener('veritly-run', run);
+  }, [start]);
   return (
     <>
       <span

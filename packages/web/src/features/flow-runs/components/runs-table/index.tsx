@@ -71,7 +71,7 @@ type SelectedRow = {
   id: string;
   status: FlowRunStatus;
 };
-export const RunsTable = () => {
+export const RunsTable = ({ ranAs }: { ranAs?: string }) => {
   const [searchParams, setSearchParams] = useSearchParams();
   const [selectedRows, setSelectedRows] = useState<Array<SelectedRow>>([]);
   const [selectedAll, setSelectedAll] = useState(false);
@@ -166,6 +166,7 @@ export const RunsTable = () => {
     excludedRows,
     setExcludedRows,
     canViewInternalError,
+    ranAs,
     onViewError: setErrorDialogRun,
     onViewRun: (run) =>
       navigate(

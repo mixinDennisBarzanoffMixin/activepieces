@@ -37,6 +37,7 @@ import { api, setVeritlyProjectId } from '@/lib/api';
 import { authenticationSession } from '@/lib/authentication-session';
 
 import { VeritlyBuilder } from './veritly-builder';
+import { VeritlyRuns } from './veritly-runs';
 import { ActivepiecesSave } from './veritly-save';
 import { VeritlyHistoryCanvas } from './veritly-history-canvas';
 
@@ -49,6 +50,8 @@ export type VeritlyAutomationEditorProps = {
   theme: 'light' | 'dark';
   people: Record<string, string>;
   history?: { version: string; changed: string[] };
+  view?: 'runs';
+  run?: string;
 };
 
 type RootProps = VeritlyAutomationEditorProps & {
@@ -285,13 +288,21 @@ export default function VeritlyAutomationEditorRoot(props: RootProps) {
                 <SocketProvider>
                   <TooltipProvider>
                     <MemoryRouter
-                      key={props.flowId}
+                      key={`${props.view ?? 'flow'}:${props.flowId}:${props.run ?? ''}`}
                       initialEntries={[
-                        `/projects/${props.projectId}/flows/${props.flowId}`,
+                        props.view === 'runs'
+                          ? props.run
+                            ? `/projects/${props.projectId}/runs/${props.run}`
+                            : `/projects/${props.projectId}/runs?flowId=${props.flowId}`
+                          : `/projects/${props.projectId}/flows/${props.flowId}`,
                       ]}
                     >
                       <Suspense fallback={<LoadingSpinner isLarge={true} />}>
-                        <VeritlyAutomationEditor {...props} />
+                        {props.view === 'runs' ? (
+                          <VeritlyRuns {...props} />
+                        ) : (
+                          <VeritlyAutomationEditor {...props} />
+                        )}
                       </Suspense>
                     </MemoryRouter>
                     <Toaster position="bottom-right" />
