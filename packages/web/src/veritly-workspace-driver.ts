@@ -164,7 +164,12 @@ export class ActivepiecesWorkspaceDriver
       (!record(value.history) ||
         typeof value.history.version !== 'string' ||
         !Array.isArray(value.history.changed) ||
-        value.history.changed.some((id) => typeof id !== 'string'))
+        value.history.changed.some(
+          (item) =>
+            !record(item) ||
+            typeof item.id !== 'string' ||
+            !['Added', 'Removed', 'Edited'].includes(String(item.kind)),
+        ))
     ) {
       throw new Error('Activepieces iframe payload has invalid history');
     }
