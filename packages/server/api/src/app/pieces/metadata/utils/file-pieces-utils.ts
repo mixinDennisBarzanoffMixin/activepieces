@@ -79,24 +79,12 @@ export const filePiecesUtils = (log: FastifyBaseLogger) => ({
 })
 
 const findAllPiecesFolder = async (folderPath: string): Promise<string[]> => {
-    const paths = []
-    const files = await readdir(folderPath)
-
-    const ignoredFiles = ['node_modules', 'dist', 'framework', 'common']
-    for (const file of files) {
-        const filePath = join(folderPath, file)
-        const fileStats = await stat(filePath)
-        if (
-            fileStats.isDirectory() &&
-            !ignoredFiles.includes(file)
-        ) {
-            paths.push(...(await findAllPiecesFolder(filePath)))
-        }
-        else if (file === 'package.json') {
-            paths.push(folderPath)
-        }
-    }
-    return paths
+    const files = await readdir(folderPath, { withFileTypes: true })
+    // A package is the discovery boundary; its source and build trees are not other pieces.
+    if (files.some((file) => file.name === 'package.json' && file.isFile())) return [folderPath]
+    return (await Promise.all(files
+        .filter((file) => file.isDirectory() && !['node_modules', 'dist', 'framework', 'common'].includes(file.name))
+        .map((file) => findAllPiecesFolder(join(folderPath, file.name))))).flat()
 }
 
 const findAllDistPiecesFolders = async (sourcePiecesPath: string): Promise<string[]> => {

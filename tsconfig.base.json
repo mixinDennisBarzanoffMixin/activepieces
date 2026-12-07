@@ -20,6 +20,8 @@
       "@activepieces/engine": ["packages/server/engine/src/main.ts"],
       "@veritly/contracts": ["../veritly-contracts/typescript/src/index.ts"],
       "@veritly/contracts/*": ["../veritly-contracts/typescript/src/*"],
+      "@veritly/report-export": ["../app/src/context/file/features/analytics/export.ts"],
+      "@veritly/chart/render": ["../veritly-chart/src/render.ts"],
       "@activepieces/piece-activecampaign": [
         "packages/pieces/community/activecampaign/src/index.ts"
       ],

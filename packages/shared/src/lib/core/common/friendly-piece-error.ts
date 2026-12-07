@@ -288,6 +288,7 @@ type HttpDetails = {
 
 export type FriendlyPieceError = {
     __apErrorVersion: 1
+    code?: string
     message: string
     errorName?: string
     status?: number

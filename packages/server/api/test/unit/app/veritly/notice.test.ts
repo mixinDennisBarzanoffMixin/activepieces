@@ -4,6 +4,11 @@ import { strict } from '@veritly/contracts/zod'
 import { failure } from '../../../../src/app/veritly/notice'
 
 describe('flow notification projection', () => {
+    it.each(['tls', 'network', 'warehouse'] as const)('keeps the typed %s source cause without provider text', (code) => {
+        const output = failure({ status: FlowRunStatus.FAILED, failedStep: { displayName: 'Refresh data', http: 502, code } })
+        expect(output).toEqual({ step: 'Refresh data', reason: code })
+        expect(strict.FlowNotice.parse({ flow: 'flow', credential: 'a'.repeat(64), run: 'run', path: '/test.auto', state: 'failed', updated: 1, failure: output }).failure).toEqual(output)
+    })
     it('publishes the step and typed reason without provider content', () => {
         const output = failure({ status: FlowRunStatus.FAILED, failedStep: {
             name: 'write', displayName: 'Write to Sheet', http: 404,

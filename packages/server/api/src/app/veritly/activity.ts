@@ -9,6 +9,7 @@ import { flowService } from '../flows/flow/flow.service'
 import { flowVersionService } from '../flows/flow-version/flow-version.service'
 import { denied } from './authority'
 import { binding } from './binding'
+import { native } from './native'
 
 const body = z.object({
     step: z.string().min(1).max(128),
@@ -18,9 +19,29 @@ const body = z.object({
 const agent = body.extend({ command: strict.WorkflowAgentCommand })
 const sheet = body.omit({ command: true }).extend({ agent: z.string().min(1), target: strict.WorkflowSheet })
 const data = '@activepieces/piece-veritly-data'
+const refresh = body.omit({ command: true }).extend({ resource: native.resource })
+const snapshot = body.omit({ command: true }).extend({ report: native.page })
 const threshold = z.object({ step: z.string().min(1).max(128), testing: z.boolean(), query: strict.WorkflowQuery, above: z.boolean(), value: z.number().finite() }).strict()
 
 export const activities: FastifyPluginAsyncZod = async (app) => {
+    app.post('/worker/refreshes', {
+        config: { security: securityAccess.engine() }, schema: { body: refresh },
+    }, async (request, reply) => {
+        const ctx = await scope(request, request.body.step, 'refresh_data', data)
+        return native.create({ ...ctx, ...request.body, log: request.log }).then((client) => client.refresh(request.body.resource)).catch((error: unknown) => {
+            const failure = native.failure(error)
+            return reply.status(failure.status).send({ code: failure.code, message: failure.message })
+        })
+    })
+    app.post('/worker/report-exports', {
+        config: { security: securityAccess.engine() }, schema: { body: snapshot },
+    }, async (request, reply) => {
+        const ctx = await scope(request, request.body.step, 'export_report', data)
+        return native.create({ ...ctx, ...request.body, log: request.log }).then((client) => client.export(request.body.report)).catch((error: unknown) => {
+            const failure = native.failure(error)
+            return reply.status(failure.status).send({ code: failure.code, message: failure.message })
+        })
+    })
     app.post('/worker/thresholds', {
         config: { security: securityAccess.engine() },
         schema: { body: threshold, response: { 200: strict.WorkflowThresholdReceipt } },

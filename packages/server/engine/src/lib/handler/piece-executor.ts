@@ -262,11 +262,17 @@ const executeAction: ActionHandler<PieceAction> = async ({ action, executionStat
                     displayName: action.displayName,
                     message: error,
                     http: tryParseFriendlyPieceError(error)?.status,
+                    code: reason(error),
                 },
             })
     }
 
     return executionStateResult
+}
+
+function reason(error: string) {
+    const code = tryParseFriendlyPieceError(error)?.code
+    return typeof code === 'string' && /^[a-z][a-z0-9_]{0,47}$/.test(code) ? code : undefined
 }
 
 async function reconcile(input: ReconcileInput) {

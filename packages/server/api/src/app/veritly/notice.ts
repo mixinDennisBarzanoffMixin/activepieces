@@ -13,6 +13,9 @@ function reason(run: Run): FlowFailureReason {
     if (run.status === FlowRunStatus.MEMORY_LIMIT_EXCEEDED) return 'memory'
     if (run.status === FlowRunStatus.LOG_SIZE_EXCEEDED) return 'log_limit'
     if (run.status === FlowRunStatus.INTERNAL_ERROR) return 'internal'
+    if (run.failedStep?.code === 'tls') return 'tls'
+    if (run.failedStep?.code === 'network') return 'network'
+    if (run.failedStep?.code === 'warehouse') return 'warehouse'
     // Only the typed status is public metadata. Messages, bodies, URLs and logs can contain secrets or rows.
     const status = run.failedStep?.http
     if (status === 400 || status === 422) return 'rejected'
@@ -26,5 +29,5 @@ function reason(run: Run): FlowFailureReason {
     return 'step'
 }
 
-type Run = { status: FlowRunStatus, failedStep?: Pick<NonNullable<FlowRun['failedStep']>, 'displayName' | 'http'> | null }
+type Run = { status: FlowRunStatus, failedStep?: Pick<NonNullable<FlowRun['failedStep']>, 'displayName' | 'http' | 'code'> | null }
 export type Payload = Omit<FlowNotice, 'credential' | 'failure'> & { fault?: Run }

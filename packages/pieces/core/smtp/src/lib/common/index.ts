@@ -10,7 +10,9 @@ export const smtpCommon = {
       ...(hasCredentials
         ? { auth: { user: auth.email, pass: auth.password } }
         : {}),
-      connectionTimeout: 60000,
+      connectionTimeout: 5000,
+      greetingTimeout: 5000,
+      socketTimeout: 5000,
       secure: auth.port === 465,
     };
   },

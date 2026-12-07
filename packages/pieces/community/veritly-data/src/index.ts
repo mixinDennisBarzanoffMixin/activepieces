@@ -5,6 +5,8 @@ import { agent } from './lib/agent';
 import { question } from './lib/question';
 import { threshold } from './lib/threshold';
 import { webhook } from './lib/webhook';
+import { refresh } from './lib/refresh';
+import { report } from './lib/export';
 import {
   getJob,
   listDatasets,
@@ -19,6 +21,6 @@ export const veritlyData = createPiece({
   authors: ['mixinDennisBarzanoffMixin'],
   categories: [PieceCategory.PRODUCTIVITY],
   auth: PieceAuth.None(),
-  actions: [query, agent, question, etls, listDatasets, getJob],
+  actions: [query, refresh, report, agent, question, etls, listDatasets, getJob],
   triggers: [threshold, webhook],
 });

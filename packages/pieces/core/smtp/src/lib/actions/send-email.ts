@@ -1,5 +1,5 @@
 import { ApFile, Property, createAction } from '@activepieces/pieces-framework';
-import { smtpAuth } from '../..';
+import { smtpAuth } from '../auth';
 import { smtpCommon } from '../common';
 import { Attachment, Headers } from 'nodemailer/lib/mailer';
 import mime from 'mime-types';
@@ -9,6 +9,7 @@ export const sendEmail = createAction({
   name: 'send-email',
   displayName: 'Send Email',
   description: 'Send an email using a custom SMTP server.',
+  effect: 'non_idempotent',
   props: {
     from: Property.ShortText({
       displayName: 'From Email',
@@ -82,24 +83,27 @@ export const sendEmail = createAction({
     }),
   },
   run: async ({ auth, propsValue }) => {
-    const transporter = smtpCommon.createSMTPTransport(auth.props);
+    const smtp = smtpCommon.createSMTPTransport(auth.props);
 
-    const attachments = propsValue['attachments'] as {file: ApFile; name: string | undefined; }[];
+    const attachments = propsValue.attachments === undefined ? [] : propsValue.attachments;
 
-    const attachment_data: Attachment[] = attachments.map(({file, name}) => {
-      const lookupResult = mime.lookup(
+    const files: Attachment[] = attachments.map((value) => {
+      if (!value || typeof value !== 'object' || !('file' in value) || !(value.file instanceof ApFile)) throw new Error('An attachment must be a file.');
+      if ('name' in value && value.name !== undefined && typeof value.name !== 'string') throw new Error('An attachment name must be text.');
+      const file = value.file;
+      const type = mime.lookup(
         file.extension ? file.extension : ''
       );
       return {
-        filename: name ?? file.filename,
-        content: file?.base64,
-        contentType: lookupResult ? lookupResult : undefined,
+        filename: 'name' in value && typeof value.name === 'string' && value.name.length > 0 ? value.name : file.filename,
+        content: file.base64,
+        contentType: type ? type : undefined,
         encoding: 'base64',
       };
     });
 
-    const mailOptions = {
-      from: getFrom(propsValue.senderName, propsValue.from),
+    const mail = {
+      from: propsValue.senderName ? { name: propsValue.senderName, address: propsValue.from } : propsValue.from,
       to: propsValue.to.join(','),
       cc: propsValue.cc?.join(','),
       inReplyTo: propsValue.replyTo,
@@ -107,36 +111,19 @@ export const sendEmail = createAction({
       subject: propsValue.subject,
       text: propsValue.body_type === 'plain_text' ? propsValue.body : undefined,
       html: propsValue.body_type === 'html' ? propsValue.body : undefined,
-      attachments: attachment_data ? attachment_data : undefined,
-      headers: propsValue.customHeaders as Headers,
+      attachments: files,
+      headers: headers(propsValue.customHeaders),
     };
 
-    return await sendWithRetry(transporter, mailOptions);
+    return await smtp.sendMail(mail);
   },
 });
 
-async function sendWithRetry(transporter: any, mailOptions: any) {
-  const maxRetries = 3;
-  let retryCount = 0;
-  
-  while (retryCount < maxRetries) {
-    try {
-      const info = await transporter.sendMail(mailOptions);
-      return info;
-    } catch (error: any) {
-      if ('code' in error && error.code === 'ECONNRESET' && retryCount < maxRetries - 1) {
-        retryCount++;
-        await new Promise(resolve => setTimeout(resolve, 3000));
-        continue;
-      }
-      throw error;
-    }
-  }
-}
-
-function getFrom(senderName: string|undefined, from: string) {
-  if (senderName) {
-    return `"${senderName}" <${from}>`
-  }
-  return from;
+function headers(value: unknown): Headers | undefined {
+  if (value === undefined) return undefined;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Email headers must be an object.');
+  return Object.fromEntries(Object.entries(value).map(([name, value]) => {
+    if (typeof value !== 'string') throw new Error('Email header values must be text.');
+    return [name, value];
+  }));
 }
