@@ -7,13 +7,18 @@ import { api } from '@/lib/api';
 
 const schema = z.object({
   question: z
-    .object({ id: z.string(), step: z.string(), text: z.string() })
+    .object({
+      id: z.string(),
+      step: z.string(),
+      text: z.string(),
+      choices: z.array(z.string()),
+    })
     .nullable(),
 });
 
 function Answer(props: {
   run: string;
-  question: { id: string; text: string };
+  question: { id: string; text: string; choices: string[] };
   editable: boolean;
   busy: boolean;
 }) {
@@ -29,7 +34,11 @@ function Answer(props: {
           question: props.question.id,
           answer: draft,
         })
-        .then(() => {
+        .then((result) => {
+          if (
+            !z.object({ accepted: z.literal(true) }).safeParse(result).success
+          )
+            throw new Error('The question is no longer waiting.');
           sessionStorage.removeItem(key);
           write('');
         })
@@ -51,6 +60,27 @@ function Answer(props: {
       {props.editable ? (
         <>
           <label htmlFor={`answer-${props.question.id}`}>Your answer</label>
+          {props.question.choices.length > 0 && (
+            <div
+              className="flow-actions"
+              role="group"
+              aria-label="Suggested answers"
+            >
+              {props.question.choices.map((choice) => (
+                <button
+                  key={choice}
+                  type="button"
+                  disabled={action.isPending || fence.current}
+                  onClick={() => {
+                    write(choice);
+                    sessionStorage.setItem(key, choice);
+                  }}
+                >
+                  {choice}
+                </button>
+              ))}
+            </div>
+          )}
           <textarea
             id={`answer-${props.question.id}`}
             maxLength={4000}

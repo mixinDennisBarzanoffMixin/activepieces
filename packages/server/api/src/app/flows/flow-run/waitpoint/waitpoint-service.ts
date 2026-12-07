@@ -48,12 +48,12 @@ export const waitpointService = (log: FastifyBaseLogger) => ({
         const inserted = waitpoint.id === id
         if (inserted) {
             log.info({ flowRunId: params.flowRunId, waitpointId: id }, '[waitpointService#createForPause] Waitpoint created')
-            if (params.type === PauseType.DELAY && !isNil(params.resumeDateTime)) {
+            if (!isNil(params.resumeDateTime)) {
                 await systemJobsSchedule(log).upsertJob({
                     job: {
-                        name: SystemJobName.RESUME_DELAY_WAITPOINT,
+                        name: params.type === PauseType.DELAY ? SystemJobName.RESUME_DELAY_WAITPOINT : SystemJobName.HUMAN_WAIT_TIMEOUT,
                         data: { flowRunId: params.flowRunId, projectId: params.projectId, waitpointId: id },
-                        jobId: `resume-delay-${params.flowRunId}`,
+                        jobId: `resume-${id}`,
                     },
                     schedule: {
                         type: 'one-time',

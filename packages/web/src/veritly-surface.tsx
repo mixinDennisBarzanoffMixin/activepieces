@@ -8,6 +8,7 @@ import {
   StepOutputStatus,
   tryParseFriendlyPieceError,
   FlowRun,
+  FlowRunStatus,
   WebsocketClientEvent,
   WebsocketServerEvent,
   flowStructureUtil,
@@ -54,7 +55,12 @@ function failure(input: { error: unknown; message?: string }) {
 
 function Receipt(props: { output: unknown; project: string }) {
   const agent = z
-    .object({ id: z.string(), session: z.string(), state: z.string() })
+    .object({
+      id: z.string(),
+      session: z.string(),
+      state: z.string(),
+      questions: z.array(z.object({ answer: z.string().nullable() })),
+    })
     .safeParse(props.output);
   if (agent.success)
     return (
@@ -68,7 +74,11 @@ function Receipt(props: { output: unknown; project: string }) {
         >
           Open AI task
         </a>{' '}
-        · {agent.data.state}
+        ·{' '}
+        {agent.data.questions.some((question) => question.answer === null) &&
+        agent.data.state === 'running'
+          ? 'Waiting for an answer'
+          : agent.data.state}
       </p>
     );
   const sheet = z
@@ -81,6 +91,41 @@ function Receipt(props: { output: unknown; project: string }) {
       </p>
     );
   return null;
+}
+
+function Questions(props: {
+  output: unknown;
+  waiting: boolean;
+  people: Record<string, string>;
+}) {
+  const task = z
+    .object({
+      questions: z.array(
+        z.object({
+          id: z.string(),
+          text: z.string(),
+          answer: z.string().nullable(),
+          person: z.string().nullable(),
+        }),
+      ),
+    })
+    .safeParse(props.output);
+  if (!task.success) return null;
+  return task.data.questions
+    .filter((question) => !props.waiting || question.answer !== null)
+    .map((question) => (
+      <div key={question.id} className="flow-question">
+        <p>{question.text}</p>
+        <p>
+          {question.answer === null ? 'No answer received.' : question.answer}
+        </p>
+        {question.person && (
+          <p className="flow-meta">
+            Answered by {props.people[question.person] || question.person}
+          </p>
+        )}
+      </div>
+    ));
 }
 
 function label(status: string) {
@@ -123,6 +168,7 @@ function Status(props: { status: string }) {
 
 function Timeline(props: {
   project: string;
+  people: Record<string, string>;
   run: FlowRun;
   active: boolean;
   editable: boolean;
@@ -200,6 +246,11 @@ function Timeline(props: {
                 </div>
               )}
               <Receipt output={output?.output} project={props.project} />
+              <Questions
+                output={output?.output}
+                waiting={props.run.status === FlowRunStatus.PAUSED}
+                people={props.people}
+              />
               <VeritlyQuestion
                 run={props.run.id}
                 step={step.name}
@@ -631,6 +682,7 @@ export function VeritlySurface(props: {
             {run ? (
               <Timeline
                 project={props.project}
+                people={props.people}
                 run={run}
                 active={props.active}
                 editable={props.editable}

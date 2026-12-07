@@ -581,7 +581,9 @@ function Native(props: NativeProps) {
           <details>
             <summary>Advanced</summary>
             {field('revision', 'Published version', 'number')}
-            <small>Uses the latest published version when you choose a model.</small>
+            <small>
+              Uses the latest published version when you choose a model.
+            </small>
           </details>
           {kind === 'query_model' ? (
             <>
@@ -657,6 +659,7 @@ function Native(props: NativeProps) {
       {kind === 'ai_agent' && (
         <>
           {receipt('query', 'Model query', 'query_model')}
+          {field('timeout', 'Answer timeout (hours)', 'number')}
           <label className="flow-field">
             Instructions
             <VeritlyInput

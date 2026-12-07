@@ -4,8 +4,8 @@ import {
   FlowVersion,
   flowStructureUtil,
 } from '@activepieces/shared';
-import { z } from 'zod';
 import { useEffect } from 'react';
+import { z } from 'zod';
 
 import { useBuilderStateContext } from '@/app/builder/builder-hooks';
 

@@ -2,7 +2,6 @@ import {
     apId,
     EngineHttpResponse,
     ExecutionType,
-    FlowActionType,
     FlowRun,
     FlowRunId,
     FlowRunStatus,
@@ -16,6 +15,7 @@ import { FastifyBaseLogger } from 'fastify'
 import { StatusCodes } from 'http-status-codes'
 import { projectService } from '../../../project/project-service'
 import { denied } from '../../../veritly/authority'
+import { human as question } from '../../../veritly/human'
 import { engineResponseWatcher } from '../../../workers/engine-response-watcher'
 import { flowVersionService } from '../../flow-version/flow-version.service'
 import { addToQueue, findFlowRunOrThrow, flowRunService, WEBHOOK_TIMEOUT_MS } from '../flow-run-service'
@@ -30,8 +30,7 @@ export const resumeService = (log: FastifyBaseLogger) => ({
         if (point) {
             const version = await flowVersionService(log).getOneOrThrow(flowRun.flowVersionId)
             const step = flowStructureUtil.getStep(point.stepName, version.trigger)
-            const question = step?.type === FlowActionType.PIECE && step.settings.pieceName === '@activepieces/piece-veritly-data' && step.settings.actionName === 'ask_person'
-            if (question !== human) return denied()
+            if (question(step) !== human) return denied()
         }
         const processed = await waitpointService(log).handleResumeSignal({
             flowRunId,
@@ -143,7 +142,7 @@ async function human(run: FlowRun, log: FastifyBaseLogger) {
     const point = await waitpointService(log).getByFlowRunId(run.id)
     const version = await flowVersionService(log).getOneOrThrow(run.flowVersionId)
     const steps = point ? [flowStructureUtil.getStep(point.stepName, version.trigger)] : flowStructureUtil.getAllSteps(version.trigger)
-    return steps.some((step) => step?.type === FlowActionType.PIECE && step.settings.pieceName === '@activepieces/piece-veritly-data' && step.settings.actionName === 'ask_person')
+    return steps.some(question)
 }
 
 type SyncResumePayload = {

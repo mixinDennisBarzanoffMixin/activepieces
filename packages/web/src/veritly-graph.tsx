@@ -267,7 +267,11 @@ function Add(props: { parent: string; branch?: number; loop?: boolean }) {
     const source = prior(version.trigger);
     const input =
       kind === 'ai_agent'
-        ? { query: source ? `{{${source.name}.id}}` : '', prompt: '' }
+        ? {
+            query: source ? `{{${source.name}.id}}` : '',
+            prompt: '',
+            timeout: 24,
+          }
         : kind === 'sheet'
         ? {
             agent: source ? `{{${source.name}.id}}` : '',
