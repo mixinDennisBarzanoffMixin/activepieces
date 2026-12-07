@@ -9,7 +9,7 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 import { t } from 'i18next';
 import { ChevronDown, CircleHelp, HistoryIcon } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import {
   createSearchParams,
   useNavigate,
@@ -44,11 +44,13 @@ import { NEW_FLOW_QUERY_PARAM } from '@/lib/route-utils';
 import { cn } from '@/lib/utils';
 
 import FlowActionMenu from '../../components/flow-actions-menu';
+import { BuilderExtensions } from '../extensions';
 import { flowCanvasConsts } from '../flow-canvas/utils/consts';
 
 import { BuilderFlowStatusSection } from './flow-status';
 
 export const BuilderHeader = () => {
+  const extensions = useContext(BuilderExtensions);
   const [queryParams] = useSearchParams();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -60,6 +62,7 @@ export const BuilderHeader = () => {
   const hasPermissionToReadRuns = useAuthorization().checkAccess(
     Permission.READ_FLOW,
   );
+  const writable = useAuthorization().checkAccess(Permission.WRITE_FLOW);
   const [
     flow,
     flowVersion,
@@ -126,7 +129,7 @@ export const BuilderHeader = () => {
                   <EditableText
                     className="hover:cursor-text"
                     value={flowVersion.displayName}
-                    readonly={!isLatestVersion}
+                    readonly={!isLatestVersion || !writable}
                     onValueChange={(value) => {
                       applyOperation(
                         {
@@ -144,28 +147,30 @@ export const BuilderHeader = () => {
                     setIsEditing={setIsEditingFlowName}
                     tooltipContent=""
                   />
-                  <FlowActionMenu
-                    onVersionsListClick={() => {
-                      setRightSidebar(RightSideBarType.VERSIONS);
-                    }}
-                    insideBuilder={true}
-                    flow={flow}
-                    flowVersion={flowVersion}
-                    readonly={!isLatestVersion}
-                    onDelete={goToFlowsPage}
-                    onRename={() => {
-                      setIsEditingFlowName(true);
-                    }}
-                    onMoveTo={(folderId) => moveToFolderClientSide(folderId)}
-                    onDuplicate={() => {}}
-                  >
-                    <Button
-                      variant="ghost"
-                      className="size-6 flex items-center justify-center"
+                  {!embedState.disableNavigationInBuilder && (
+                    <FlowActionMenu
+                      onVersionsListClick={() => {
+                        setRightSidebar(RightSideBarType.VERSIONS);
+                      }}
+                      insideBuilder={true}
+                      flow={flow}
+                      flowVersion={flowVersion}
+                      readonly={!isLatestVersion}
+                      onDelete={goToFlowsPage}
+                      onRename={() => {
+                        setIsEditingFlowName(true);
+                      }}
+                      onMoveTo={(folderId) => moveToFolderClientSide(folderId)}
+                      onDuplicate={() => {}}
                     >
-                      <ChevronDown className="h-4 w-4 text-muted-foreground" />
-                    </Button>
-                  </FlowActionMenu>
+                      <Button
+                        variant="ghost"
+                        className="size-6 flex items-center justify-center"
+                      >
+                        <ChevronDown className="h-4 w-4 text-muted-foreground" />
+                      </Button>
+                    </FlowActionMenu>
+                  )}
                 </div>
               </BreadcrumbPage>
             </BreadcrumbItem>
@@ -177,7 +182,8 @@ export const BuilderHeader = () => {
 
   const rightContent = (
     <div className="flex items-center justify-center gap-4">
-      {showSupport && (
+      {extensions.actions}
+      {!extensions.actions && showSupport && (
         <Button
           variant="ghost"
           className="gap-2 px-2"
@@ -188,7 +194,7 @@ export const BuilderHeader = () => {
         </Button>
       )}
       <ActiveUsersWidget resourceId={flow.id} />
-      {hasPermissionToReadRuns && (
+      {!extensions.actions && hasPermissionToReadRuns && (
         <Button
           variant="ghost"
           onClick={() => setRightSidebar(RightSideBarType.RUNS)}
@@ -199,7 +205,7 @@ export const BuilderHeader = () => {
         </Button>
       )}
 
-      <BuilderFlowStatusSection></BuilderFlowStatusSection>
+      {!extensions.actions && <BuilderFlowStatusSection />}
       <FlowCreatedByBadge createdBy={flow.createdBy} />
     </div>
   );

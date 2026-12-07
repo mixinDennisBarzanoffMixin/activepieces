@@ -1,16 +1,4 @@
-import {
-  FlowOperationType,
-  FlowTriggerType,
-  isNil,
-} from '@activepieces/shared';
-import { t } from 'i18next';
-import {
-  CheckCircle2Icon,
-  LayoutGridIcon,
-  PuzzleIcon,
-  SparklesIcon,
-  WrenchIcon,
-} from 'lucide-react';
+import { FlowTriggerType } from '@activepieces/shared';
 import React, { useEffect, useRef } from 'react';
 import { useDebounce } from 'use-debounce';
 
@@ -23,7 +11,6 @@ import {
 import { Separator } from '@/components/ui/separator';
 import {
   PiecesSearchInput,
-  PieceSelectorTabs,
   PieceSelectorTabsProvider,
   PieceSelectorTabType,
   PieceSelectorOperation,
@@ -31,58 +18,9 @@ import {
   PieceSearchProvider,
   usePieceSearchContext,
 } from '@/features/pieces';
-import { aiProviderQueries } from '@/features/platform-admin';
-import { platformHooks } from '@/hooks/platform-hooks';
 import { useIsMobile } from '@/hooks/use-mobile';
 
-import { AITabContent } from './ai-tab-content';
-import { ApprovalsTabContent } from './approvals-tab-content';
-import { ExploreTabContent } from './explore-tab-content';
 import { PiecesCardList } from './pieces-card-list';
-
-const getTabsList = (
-  operationType: FlowOperationType,
-  agentsEnabled: boolean,
-) => {
-  const baseTabs = [
-    {
-      value: PieceSelectorTabType.EXPLORE,
-      name: t('Explore'),
-      icon: <LayoutGridIcon className="size-5" />,
-    },
-    {
-      value: PieceSelectorTabType.APPS,
-      name: t('Apps'),
-      icon: <PuzzleIcon className="size-5" />,
-    },
-    {
-      value: PieceSelectorTabType.UTILITY,
-      name: t('Utility'),
-      icon: <WrenchIcon className="size-5" />,
-    },
-  ];
-
-  const replaceOrAddAction = [
-    FlowOperationType.ADD_ACTION,
-    FlowOperationType.UPDATE_ACTION,
-  ].includes(operationType);
-
-  if (replaceOrAddAction && agentsEnabled) {
-    baseTabs.splice(1, 0, {
-      value: PieceSelectorTabType.AI_AND_AGENTS,
-      name: t('AI & Agents'),
-      icon: <SparklesIcon className="size-5" />,
-    });
-  }
-  if (replaceOrAddAction) {
-    baseTabs.push({
-      value: PieceSelectorTabType.APPROVALS,
-      name: t('Approvals'),
-      icon: <CheckCircle2Icon className="size-5" />,
-    });
-  }
-  return baseTabs;
-};
 
 type PieceSelectorProps = {
   children: React.ReactNode;
@@ -122,9 +60,6 @@ const PieceSelectorContent = ({
     state.deselectStep,
   ]);
   const { searchQuery, setSearchQuery } = usePieceSearchContext();
-  const isForReplace =
-    operation.type === FlowOperationType.UPDATE_ACTION ||
-    (operation.type === FlowOperationType.UPDATE_TRIGGER && !isForEmptyTrigger);
   const [debouncedQuery] = useDebounce(searchQuery, 300);
   const isOpen = openedPieceSelectorStepNameOrAddButtonId === id;
   const isMobile = useIsMobile();
@@ -139,19 +74,10 @@ const PieceSelectorContent = ({
       });
     }
   }, [isOpen]);
-  const { data: aiProviders } = aiProviderQueries.useAiProviders();
   const clearSearch = () => {
     setSearchQuery('');
     setSelectedPieceMetadataInPieceSelector(null);
   };
-
-  const { platform } = platformHooks.useCurrentPlatform();
-  const tabsList = getTabsList(
-    operation.type,
-    platform.plan.agentsEnabled &&
-      !isNil(aiProviders) &&
-      aiProviders.length > 0,
-  );
 
   return (
     <Popover
@@ -180,11 +106,7 @@ const PieceSelectorContent = ({
       </PopoverTrigger>
 
       <PieceSelectorTabsProvider
-        initiallySelectedTab={
-          isForReplace || isMobile
-            ? PieceSelectorTabType.NONE
-            : PieceSelectorTabType.EXPLORE
-        }
+        initiallySelectedTab={PieceSelectorTabType.NONE}
         onTabChange={clearSearch}
         key={isOpen ? 'open' : 'closed'}
       >
@@ -209,7 +131,6 @@ const PieceSelectorContent = ({
                   }
                 }}
               />
-              {!isMobile && <PieceSelectorTabs tabs={tabsList} />}
               <Separator orientation="horizontal" className="mt-1" />
             </div>
             <div
@@ -218,10 +139,6 @@ const PieceSelectorContent = ({
                 height: listHeight + 'px',
               }}
             >
-              <ExploreTabContent operation={operation} />
-              <AITabContent operation={operation} />
-              <ApprovalsTabContent operation={operation} />
-
               <PiecesCardList
                 //this is done to avoid debounced results when user clears search
                 searchQuery={searchQuery === '' ? '' : debouncedQuery}

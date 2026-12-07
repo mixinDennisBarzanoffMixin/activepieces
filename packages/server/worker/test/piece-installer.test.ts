@@ -9,6 +9,7 @@ import type { Logger } from 'pino'
 
 // Module-level variable updated per test so the vi.mock factory can reference it
 let testWorkspace = ''
+const dev: string[] = []
 
 const mockInstall = vi.fn()
 
@@ -22,7 +23,7 @@ vi.mock('../src/lib/config/worker-settings', () => ({
     workerSettings: {
         getSettings: () => ({
             EXECUTION_MODE: 'UNSANDBOXED',
-            DEV_PIECES: [],
+            DEV_PIECES: dev,
         }),
     },
 }))
@@ -71,6 +72,7 @@ beforeEach(async () => {
     testWorkspace = join(tmpdir(), `piece-installer-test-${randomUUID()}`)
     await mkdir(testWorkspace, { recursive: true })
     vi.clearAllMocks()
+    dev.length = 0
 })
 
 afterEach(async () => {
@@ -79,6 +81,16 @@ afterEach(async () => {
 })
 
 describe('pieceInstaller', () => {
+    it('keeps development pieces out of the locked registry install', async () => {
+        dev.push('veritly-data')
+        const native = makePiece('@activepieces/piece-veritly-data', '0.3.0')
+        const community = makePiece('@activepieces/piece-text-helper', '0.6.8')
+        mockInstall.mockResolvedValue({ stdout: '', stderr: '', exitCode: 0 })
+        await pieceInstaller(fakeLog, fakeApiClient).install({ pieces: [native, community], includeFilters: true })
+        expect(mockInstall).toHaveBeenCalledWith({ path: testWorkspace, filtersPath: ['pieces/@activepieces/piece-text-helper-0.6.8'] })
+        expect(await pathExists(pieceDirPath(native))).toBe(false)
+        expect(await pathExists(readyFilePath(community))).toBe(true)
+    })
     it('batch install succeeds — all pieces marked ready', async () => {
         const piece1 = makePiece('@activepieces/piece-a')
         const piece2 = makePiece('@activepieces/piece-b')

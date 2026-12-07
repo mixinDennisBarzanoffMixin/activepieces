@@ -61,17 +61,18 @@ export const flowRunsApi = {
     ) => void,
     isForManualTrigger: boolean,
   ): Promise<void> {
+    const started = getInitialRun(
+      socket,
+      request.flowVersionId,
+      isForManualTrigger,
+    );
     socket.emit(
       isForManualTrigger
         ? WebsocketServerEvent.MANUAL_TRIGGER_RUN_STARTED
         : WebsocketServerEvent.TEST_FLOW_RUN,
       request,
     );
-    const initialRun = await getInitialRun(
-      socket,
-      request.flowVersionId,
-      isForManualTrigger,
-    );
+    const initialRun = await started;
     onUpdate({
       flowRun: initialRun,
     });
@@ -106,11 +107,17 @@ function getInitialRun(
   flowVersionId: string,
   forManualTrigger: boolean,
 ): Promise<FlowRun> {
-  return new Promise<FlowRun>((resolve) => {
+  return new Promise<FlowRun>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      socket.off(WebsocketClientEvent.MANUAL_TRIGGER_RUN_STARTED, onRunStarted);
+      socket.off(WebsocketClientEvent.TEST_FLOW_RUN_STARTED, onRunStarted);
+      reject(new Error('The run did not start. Reconnect and try again.'));
+    }, 5000);
     const onRunStarted = (run: FlowRun) => {
       if (run.flowVersionId !== flowVersionId) {
         return;
       }
+      clearTimeout(timer);
       if (forManualTrigger) {
         socket.off(
           WebsocketClientEvent.MANUAL_TRIGGER_RUN_STARTED,

@@ -16,7 +16,7 @@ import {
 } from '@activepieces/shared';
 import { t } from 'i18next';
 import { Download, Info, ShieldAlert } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useContext, useMemo, useState } from 'react';
 
 import { StepOutputSkeleton } from '@/app/components/step-output-skeleton';
 import { Badge } from '@/components/ui/badge';
@@ -34,6 +34,7 @@ import { stepPropertiesSnapshotUtils } from '../data-display/build-step-properti
 import { DataDisplayTabs } from '../data-display/data-display-tabs';
 import { ErrorExplanationContext } from '../data-display/explanation-prompt';
 import { FriendlyErrorView } from '../data-display/friendly-error-view';
+import { BuilderExtensions } from '../extensions';
 import { StepDataPanelHeader } from '../step-data/step-data-panel-header';
 import { StepDataPanelViewToggle } from '../step-data/step-data-panel-view-toggle';
 import { isRunAgent } from '../test-step/agent-test-step';
@@ -41,6 +42,7 @@ import { isRunAgent } from '../test-step/agent-test-step';
 type RunActiveTab = 'input' | 'output' | 'timeline';
 
 export const FlowStepInputOutput = () => {
+  const extensions = useContext(BuilderExtensions);
   const [run, loopsIndexes, flowVersion, selectedStep] = useBuilderStateContext(
     (state) => [
       state.run,
@@ -210,6 +212,7 @@ export const FlowStepInputOutput = () => {
         viewMode="run"
       />
       <ScrollArea className="flex-1 p-3">
+        {extensions.output}
         <Tabs
           value={activeTab}
           onValueChange={(value) => setActiveTab(value as RunActiveTab)}

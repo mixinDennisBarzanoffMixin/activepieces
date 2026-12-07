@@ -11,7 +11,7 @@ import React from 'react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { flagsHooks } from '@/hooks/flags-hooks';
 
-import { GenericPropertiesForm } from '../../piece-properties/generic-properties-form';
+import { BuilderProperties } from '../../extensions';
 import { useStepSettingsContext } from '../step-settings-context';
 
 import { ConnectionSelect } from './connection-select';
@@ -104,7 +104,7 @@ const PieceSettings = React.memo((props: PieceSettingsProps) => {
             ></ConnectionSelect>
           )}
           {selectedAction && (
-            <GenericPropertiesForm
+            <BuilderProperties
               key={selectedAction.name}
               prefixValue={'settings.input'}
               props={actionPropsWithoutAuth}
@@ -120,10 +120,10 @@ const PieceSettings = React.memo((props: PieceSettingsProps) => {
                 updateFormSchema,
                 updatePropertySettingsSchema,
               }}
-            ></GenericPropertiesForm>
+            ></BuilderProperties>
           )}
           {selectedTrigger && (
-            <GenericPropertiesForm
+            <BuilderProperties
               dynamicPropsInfo={{
                 pieceName: pieceModel.name,
                 pieceVersion: pieceModel.version,
@@ -139,7 +139,7 @@ const PieceSettings = React.memo((props: PieceSettingsProps) => {
               propertySettings={selectedStep.settings.propertySettings}
               disabled={props.readonly}
               markdownVariables={markdownVariables}
-            ></GenericPropertiesForm>
+            ></BuilderProperties>
           )}
         </>
       )}

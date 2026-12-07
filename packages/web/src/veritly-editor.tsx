@@ -10,7 +10,13 @@ import {
 import { QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { ReactFlowProvider } from '@xyflow/react';
 import { jwtDecode } from 'jwt-decode';
-import React, { StrictMode, useContext, useEffect, useState } from 'react';
+import React, {
+  StrictMode,
+  Suspense,
+  useContext,
+  useEffect,
+  useState,
+} from 'react';
 import { MemoryRouter } from 'react-router-dom';
 
 import { BuilderStateContext } from '@/app/builder/builder-hooks';
@@ -30,8 +36,8 @@ import { useAuthorization } from '@/hooks/authorization-hooks';
 import { api, setVeritlyProjectId } from '@/lib/api';
 import { authenticationSession } from '@/lib/authentication-session';
 
+import { VeritlyBuilder } from './veritly-builder';
 import { ActivepiecesSave } from './veritly-save';
-import { VeritlySurface } from './veritly-surface';
 
 export type VeritlyAutomationEditorProps = {
   flowId: string;
@@ -131,13 +137,13 @@ function VeritlyAutomationEditor(props: RootProps) {
         flow={flow.data}
         flowVersion={flow.data.version}
         readonly={readonly}
-        hideTestWidget={readonly}
+        hideTestWidget={true}
         run={null}
         outputSampleData={sample.data ?? {}}
         inputSampleData={input.data ?? {}}
       >
         <VeritlyFlush register={props.register} enabled={!readonly} />
-        <VeritlySurface
+        <VeritlyBuilder
           active={props.active}
           people={props.people}
           editable={!readonly}
@@ -245,7 +251,7 @@ function VeritlyEmbedding(props: React.PropsWithChildren) {
       emitHomeButtonClickedEvent: false,
       homeButtonIcon: 'back',
       hideDuplicateFlow: true,
-      hidePageHeader: true,
+      hidePageHeader: false,
     }));
   }, [setEmbedState]);
 
@@ -268,7 +274,9 @@ export default function VeritlyAutomationEditorRoot(props: RootProps) {
                         `/projects/${props.projectId}/flows/${props.flowId}`,
                       ]}
                     >
-                      <VeritlyAutomationEditor {...props} />
+                      <Suspense fallback={<LoadingSpinner isLarge={true} />}>
+                        <VeritlyAutomationEditor {...props} />
+                      </Suspense>
                     </MemoryRouter>
                     <Toaster position="bottom-right" />
                     <ApErrorDialog />

@@ -50,7 +50,91 @@ async function read(props: {
   return res.json();
 }
 
+async function all(props: {
+  project: string;
+  url: string;
+  key: string;
+  signal?: AbortSignal;
+}): Promise<Record<string, unknown[]>> {
+  const page = z
+    .object({ next_cursor: z.string().nullable() })
+    .passthrough()
+    .parse(await read(props));
+  const rows = z.array(z.unknown()).parse(page[props.key]);
+  if (!page.next_cursor) return { [props.key]: rows };
+  const url = new URL(props.url);
+  url.searchParams.set('cursor', page.next_cursor);
+  const next = await all({ ...props, url: url.toString() });
+  return { [props.key]: [...rows, ...next[props.key]] };
+}
+
 export const catalog = {
+  async datasets(props: {
+    project: string;
+    base: string;
+    signal?: AbortSignal;
+  }) {
+    return z
+      .object({
+        datasets: z.array(
+          z.object({
+            spec: z.object({
+              id: z.string(),
+              name: z.string(),
+              revision: z.number(),
+            }),
+          }),
+        ),
+      })
+      .parse(
+        await all({
+          ...props,
+          key: 'datasets',
+          url: `${props.base.replace(/\/+$/, '')}/projects/${encodeURIComponent(
+            props.project,
+          )}/datasets?limit=100`,
+        }),
+      )
+      .datasets.map((row) => row.spec);
+  },
+  async reports(props: {
+    project: string;
+    base: string;
+    signal?: AbortSignal;
+  }) {
+    return z
+      .object({
+        reports: z.array(
+          z
+            .object({
+              state: z.literal('ready'),
+              report: z.object({
+                id: z.string(),
+                revision: z.number(),
+                spec: z.object({
+                  title: z.string(),
+                  definition: z.object({
+                    pages: z.array(
+                      z.object({ id: z.string(), title: z.string() }),
+                    ),
+                  }),
+                }),
+              }),
+            })
+            .or(z.object({ state: z.literal('upgrade_required') })),
+        ),
+      })
+      .parse(
+        await all({
+          ...props,
+          key: 'reports',
+          url: `${props.base.replace(/\/+$/, '')}/projects/${encodeURIComponent(
+            props.project,
+          )}/reports?limit=100`,
+        }),
+      )
+      .reports.flatMap((row) => (row.state === 'ready' ? [row.report] : []));
+  },
   async sheets(props: {
     project: string;
     base: string;

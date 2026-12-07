@@ -3,6 +3,8 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { z } from 'zod';
 
+import { Button } from '@/components/ui/button';
+import { Textarea } from '@/components/ui/textarea';
 import { api } from '@/lib/api';
 
 const schema = z.object({
@@ -49,13 +51,7 @@ function Answer(props: {
     },
   });
   return (
-    <form
-      className="flow-question"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (!action.isPending) action.mutate();
-      }}
-    >
+    <div className="flow-question" role="group" aria-label="Flow question">
       <p>{props.question.text}</p>
       {props.editable ? (
         <>
@@ -67,7 +63,8 @@ function Answer(props: {
               aria-label="Suggested answers"
             >
               {props.question.choices.map((choice) => (
-                <button
+                <Button
+                  variant="outline"
                   key={choice}
                   type="button"
                   disabled={action.isPending || fence.current}
@@ -77,11 +74,11 @@ function Answer(props: {
                   }}
                 >
                   {choice}
-                </button>
+                </Button>
               ))}
             </div>
           )}
-          <textarea
+          <Textarea
             id={`answer-${props.question.id}`}
             maxLength={4000}
             rows={3}
@@ -93,19 +90,19 @@ function Answer(props: {
             }}
           />
           <div className="flow-actions">
-            <button
-              className="flow-primary"
+            <Button
               disabled={
                 props.busy || action.isPending || fence.current || !draft.trim()
               }
-              type="submit"
+              type="button"
+              onClick={() => action.mutate()}
             >
               {action.isPending
                 ? 'Answering…'
                 : fence.current
                 ? 'Answered'
                 : 'Answer'}
-            </button>
+            </Button>
           </div>
           {action.isError && (
             <p role="alert">
@@ -116,7 +113,7 @@ function Answer(props: {
       ) : (
         <p>Only the flow runner can answer. Viewing only.</p>
       )}
-    </form>
+    </div>
   );
 }
 

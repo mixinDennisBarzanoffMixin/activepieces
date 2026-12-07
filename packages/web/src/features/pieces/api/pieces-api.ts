@@ -22,16 +22,20 @@ import { api } from '@/lib/api';
 
 export const piecesApi = {
   list(request: ListPiecesRequestQuery): Promise<PieceMetadataModelSummary[]> {
-    return api.get<PieceMetadataModelSummary[]>('/v1/pieces', request);
+    return api
+      .get<PieceMetadataModelSummary[]>('/v1/pieces', request)
+      .then((pieces) => pieces.map(brand));
   },
   get(
     request: GetPieceRequestParams & GetPieceRequestQuery,
   ): Promise<PieceMetadataModel> {
-    return api.get<PieceMetadataModel>(`/v1/pieces/${request.name}`, {
-      version: request.version ?? undefined,
-      locale: request.locale ?? undefined,
-      projectId: request.projectId ?? undefined,
-    });
+    return api
+      .get<PieceMetadataModel>(`/v1/pieces/${request.name}`, {
+        version: request.version ?? undefined,
+        locale: request.locale ?? undefined,
+        projectId: request.projectId ?? undefined,
+      })
+      .then(brand);
   },
   options<
     T extends
@@ -103,3 +107,8 @@ export const piecesApi = {
     return api.delete(`/v1/pieces/${id}`);
   },
 };
+
+function brand<T extends { name: string; logoUrl: string }>(piece: T): T {
+  if (!piece.name.startsWith('@activepieces/piece-veritly-')) return piece;
+  return { ...piece, logoUrl: '/activepieces/veritly.svg' };
+}

@@ -1,5 +1,4 @@
 import './polyfills';
-import { StrictMode } from 'react';
 import * as ReactDOM from 'react-dom/client';
 
 import './i18n';
@@ -18,11 +17,5 @@ if (url.pathname === '/activepieces/veritly/editor') {
   }
   root.render(<VeritlyAutomationWorkspace origin={origin} frame={frame} />);
 } else {
-  void import('./app/app').then(({ default: App }) => {
-    root.render(
-      <StrictMode>
-        <App />
-      </StrictMode>,
-    );
-  });
+  root.render(<p>This editor opens from a flow in Veritly.</p>);
 }
