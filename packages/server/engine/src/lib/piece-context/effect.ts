@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { EffectPolicy } from '@activepieces/pieces-framework'
+import { ApFile, EffectPolicy } from '@activepieces/pieces-framework'
 import { EngineGenericError } from '@activepieces/shared'
 import type { OfficeWorkerEffectDecision } from '@veritly/contracts'
 import type { OfficeRouteName, RouteValueFor } from '@veritly/contracts/client'
@@ -64,6 +64,7 @@ async function send<Name extends EffectRoute>(route: Name, scope: EffectBase, bo
 }
 
 function canonical(input: unknown): string {
+    if (input instanceof ApFile) return `file:${canonical({ filename: input.filename, extension: input.extension, bytes: input.data.length, digest: createHash('sha256').update(input.data).digest('hex') })}`
     if (input === null || typeof input === 'string' || typeof input === 'boolean') return JSON.stringify(input)
     if (typeof input === 'number') {
         if (!Number.isFinite(input)) throw new EngineGenericError('EffectInputError', 'Effect input contains a non-finite number')

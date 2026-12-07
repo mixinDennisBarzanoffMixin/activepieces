@@ -1,4 +1,4 @@
-import { ApFile, Property, createAction } from '@activepieces/pieces-framework';
+import { Property, createAction } from '@activepieces/pieces-framework';
 import { smtpAuth } from '../auth';
 import { smtpCommon } from '../common';
 import { Attachment, Headers } from 'nodemailer/lib/mailer';
@@ -88,15 +88,14 @@ export const sendEmail = createAction({
     const attachments = propsValue.attachments === undefined ? [] : propsValue.attachments;
 
     const files: Attachment[] = attachments.map((value) => {
-      if (!value || typeof value !== 'object' || !('file' in value) || !(value.file instanceof ApFile)) throw new Error('An attachment must be a file.');
-      if ('name' in value && value.name !== undefined && typeof value.name !== 'string') throw new Error('An attachment name must be text.');
+      if (!value || typeof value !== 'object' || !('file' in value)) throw new Error('An attachment must be a file.');
       const file = value.file;
-      const type = mime.lookup(
-        file.extension ? file.extension : ''
-      );
+      if (!file || typeof file !== 'object' || !('data' in file) || !Buffer.isBuffer(file.data) || !('filename' in file) || typeof file.filename !== 'string') throw new Error('An attachment must be a file.');
+      if ('name' in value && value.name !== undefined && typeof value.name !== 'string') throw new Error('An attachment name must be text.');
+      const type = 'extension' in file && typeof file.extension === 'string' ? mime.lookup(file.extension) : false;
       return {
         filename: 'name' in value && typeof value.name === 'string' && value.name.length > 0 ? value.name : file.filename,
-        content: file.base64,
+        content: file.data.toString('base64'),
         contentType: type ? type : undefined,
         encoding: 'base64',
       };
