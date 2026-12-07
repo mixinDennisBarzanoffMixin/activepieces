@@ -117,7 +117,8 @@ async function call(route: 'flow_notification' | 'flow_expiries' | 'workflow_bin
         method: route === 'workflow_revoke' ? 'DELETE' : 'POST',
         data: body,
         headers: { host: authority(), ...(token === undefined ? {} : { authorization: `Bearer ${token}`, 'x-veritly-project-id': project }) },
-        timeout: 5000,
+        // These two run a background model query before answering.
+        timeout: route === 'workflow_activity' || route === 'workflow_threshold' ? 50000 : 5000,
         maxRedirects: 0,
         maxBodyLength: route === 'flow_expiries' ? 64 * 1024 : route === 'workflow_agent' ? 32 * 1024 : 16 * 1024,
         maxContentLength: 32 * 1024,
