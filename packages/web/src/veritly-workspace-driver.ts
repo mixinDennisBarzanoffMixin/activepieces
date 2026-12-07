@@ -60,8 +60,8 @@ export class ActivepiecesWorkspaceDriver
     this.#visible.next(true);
     this.#ready?.reject(
       new Error(
-        `Automation ${this.#current.value?.path} was replaced before it loaded`
-      )
+        `Automation ${this.#current.value?.path} was replaced before it loaded`,
+      ),
     );
     this.#ready = Promise.withResolvers<void>();
     this.#save = undefined;
@@ -72,7 +72,7 @@ export class ActivepiecesWorkspaceDriver
   async flush(message: IframeFlush) {
     if (!this.#save || this.#save.path !== message.path) {
       throw new Error(
-        `Activepieces editor has no flush handler for ${message.path}`
+        `Activepieces editor has no flush handler for ${message.path}`,
       );
     }
     await this.#save.run();
@@ -115,7 +115,7 @@ export class ActivepiecesWorkspaceDriver
 
   register(
     message: IframeOpen<VeritlyAutomationEditorProps>,
-    run: (() => Promise<void>) | undefined
+    run: (() => Promise<void>) | undefined,
   ) {
     if (message.request !== this.#current.value?.request) return;
     if (!run) {
@@ -135,7 +135,7 @@ export class ActivepiecesWorkspaceDriver
 
   dispose() {
     this.#ready?.reject(
-      new Error('Activepieces iframe workspace was disposed')
+      new Error('Activepieces iframe workspace was disposed'),
     );
     this.#ready = undefined;
     this.#save = undefined;

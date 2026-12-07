@@ -59,7 +59,7 @@ type RootProps = VeritlyAutomationEditorProps & {
 };
 
 function VeritlyFlush(
-  props: Pick<RootProps, 'register'> & { enabled: boolean }
+  props: Pick<RootProps, 'register'> & { enabled: boolean },
 ) {
   const store = useContext(BuilderStateContext);
   if (!store) throw new Error('Missing Activepieces builder store');
@@ -98,11 +98,11 @@ function VeritlyAutomationEditor(props: RootProps) {
 
   const sample = sampleDataHooks.useSampleDataForFlow(
     flow.data?.version,
-    flow.data?.projectId
+    flow.data?.projectId,
   );
   const input = sampleDataHooks.useSampleDataInputForFlow(
     flow.data?.version,
-    flow.data?.projectId
+    flow.data?.projectId,
   );
 
   useEffect(() => {
@@ -159,7 +159,7 @@ function VeritlyAutomationEditor(props: RootProps) {
 }
 
 function VeritlySession(
-  props: React.PropsWithChildren<Pick<RootProps, 'projectId' | 'failed'>>
+  props: React.PropsWithChildren<Pick<RootProps, 'projectId' | 'failed'>>,
 ) {
   const [ready, setReady] = useState(false);
 
