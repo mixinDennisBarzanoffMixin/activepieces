@@ -94,8 +94,8 @@ function buildSchema(props: PiecePropertyMap, auth: PieceAuthProperty | PieceAut
           break;
       }
 
-      //optional array is checked against its children
-      if (!property.required && property.type !== PropertyType.ARRAY) {
+      // Optional arrays may be omitted; supplied items still validate their required children.
+      if (!property.required) {
         propsSchema[name] = z.union(
           isEmpty(propsSchema[name])
             ? [z.any(), z.null(), z.undefined()] as [z.ZodType, z.ZodType, z.ZodType]
