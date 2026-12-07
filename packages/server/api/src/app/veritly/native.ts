@@ -7,14 +7,47 @@ import { strict } from '@veritly/contracts/zod'
 import { batch, execute, ExportError, print, snapshot } from '@veritly/report-export'
 import type { FastifyBaseLogger } from 'fastify'
 import { z } from 'zod'
+import { flowRunRepo } from '../flows/flow-run/flow-run-service'
 import { projectRepo } from '../project/project-repo'
 import { binding } from './binding'
+import { csv } from './csv'
 
 const resource = z.object({ kind: z.enum(['dataset', 'model']), id: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/), revision: z.number().int().positive() }).strict()
 const page = z.object({ surface: z.enum(['report', 'dashboard']), id: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/), revision: z.number().int().positive(), page: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/).optional(), format: z.enum(['pdf', 'png']) }).strict()
 
 class Client {
     constructor(private readonly ctx: Scope & { mapped: string }) {}
+
+    async csv(input: z.infer<typeof csv.schema>) {
+        const run = await flowRunRepo().findOneByOrFail({ id: this.ctx.run, flowId: this.ctx.flow, projectId: this.ctx.project })
+        const root = run.attempt === 1 ? run.id : run.attemptRoot
+        if (!root) throw new Failure('denied', 403, 'The CSV import has no root run.')
+        const bytes = input.data === undefined ? await csv.download(input.url!) : Buffer.from(input.data, 'base64')
+        if (!bytes.length || bytes.length > 8 * 1024 * 1024) throw new Failure('limit', 422, 'The CSV must contain between 1 byte and 8 MiB.')
+        const reserved = await this.call({ route: 'data_reserve_asset', id: '', key: 'csv-reserve', run: root, body: {
+            name: `${input.name}.csv`, format: { kind: 'csv' }, size: bytes.length, checksum: createHash('sha256').update(bytes).digest('hex'),
+        } })
+        const receipt = reserved.kind === 'complete' ? reserved.receipt : await (async () => {
+            await csv.upload(reserved.upload, bytes)
+            return this.call({ route: 'data_finalize_asset', id: '', body: { asset: reserved.asset, token: reserved.upload.token } })
+        })()
+        const end = Date.now() + 10000
+        const finish = async (): Promise<void> => {
+            const job = await this.call({ route: 'data_job', id: receipt.job.id })
+            if (job.state === 'succeeded') return
+            if (job.state === 'failed' || job.state === 'cancelled') throw new Failure('csv_invalid', 422, 'The CSV import failed. Check its encoding, headers and row widths.')
+            if (Date.now() >= end) throw new Failure('timeout', 504, 'The CSV import did not finish within ten seconds.')
+            await new Promise((resolve) => setTimeout(resolve, 100))
+            return finish()
+        }
+        await finish()
+        const dataset = await this.call({ route: 'data_import_csv', id: input.id, key: 'csv-publish', run: root, body: {
+            input: { id: receipt.dataset.spec.id, revision: receipt.dataset.spec.revision }, name: input.name,
+            mode: input.mode, expected_revision: input.revision === undefined ? null : input.revision,
+        } })
+        return { id: dataset.id, revision: dataset.revision, source: dataset.origin.kind === 'table' ? dataset.origin.source : null,
+            mode: input.mode, status: 'succeeded', finished: new Date().toISOString() }
+    }
 
     async refresh(input: z.infer<typeof resource>) {
         const run = randomUUID()
@@ -54,7 +87,8 @@ class Client {
                 select: [{ kind: 'metric', metric: 'rows', alias: null }], joins: [], filter: null, group: [], having: null, order: [], limit: 1, offset: null },
         }
         const result = await this.call({ route: 'data_run_draft_semantic_query', id: 'workflow_refresh', body: draft })
-        const count = result.rows[0]?.[0]
+        // COUNTROWS returns BLANK for an empty source; the refresh receipt reports zero rows.
+        const count = result.rows[0]?.[0] === null ? '0' : result.rows[0]?.[0]
         if (typeof count !== 'string' || !/^\d+(?:\.0+)?$/.test(count)) throw new Failure('unavailable', 503, 'The source did not return a valid row count.')
         return { id: run, resource: input, status: 'succeeded', rows: count.split('.')[0], sources: result.sources.length, finished: new Date().toISOString() }
     }
@@ -125,12 +159,12 @@ class Client {
         return finish()
     }
 
-    private async call<Name extends Route>(input: { route: Name, id: string, revision?: number, body?: unknown }) {
+    private async call<Name extends Route>(input: { route: Name, id: string, revision?: number, body?: unknown, key?: string, run?: string }) {
         const spec = dataRoutes[input.route]
         const capability = spec.capability.capability
         if (capability !== 'project:read' && capability !== 'project:write') throw new Failure('rejected', 422, 'Unsupported native data operation.')
         // Each concurrent visual owns a grant; one visual cannot replace another's token.
-        const step = createHash('sha256').update(JSON.stringify([this.ctx.step, this.ctx.slot, input])).digest('hex')
+        const step = createHash('sha256').update(JSON.stringify([this.ctx.step, this.ctx.slot, input.key === undefined ? input : input.key])).digest('hex')
         const token = await binding(this.ctx.log).permit({ ...this.ctx, step, operation: capability === 'project:write' ? 'write' : 'read' })
         const raw = process.env.DATA_SERVER_URL
         if (!raw) throw new Failure('unavailable', 503, 'The native data service is not configured.')
@@ -146,7 +180,7 @@ class Client {
             url: url.toString(), method: spec.method, data: input.body,
             ...agents, timeout: 5000, maxRedirects: 0, maxBodyLength: 1024 * 1024, maxContentLength: 8 * 1024 * 1024,
             headers: { 'x-veritly-project-id': this.ctx.mapped, 'x-veritly-workflow': token,
-                ...(spec.idempotency === 'required_header' ? { 'idempotency-key': createHash('sha256').update(JSON.stringify([this.ctx.run, step])).digest('hex') } : {}),
+                ...(spec.idempotency === 'required_header' ? { 'idempotency-key': createHash('sha256').update(JSON.stringify([input.run === undefined ? this.ctx.run : input.run, step])).digest('hex') } : {}),
             },
             responseType: 'text', transformResponse: [(value: unknown) => value], validateStatus: () => true,
         }).catch(() => {
@@ -188,13 +222,14 @@ async function create(ctx: Scope) {
 }
 
 function failure(error: unknown) {
+    if (error instanceof csv.Error) return { status: 422, code: error.code, message: error.message }
     if (error instanceof ExportError) return { status: 422, code: error.code, message: error.message.slice(0, 512) }
     if (error instanceof Failure) return { status: error.status, code: error.code, message: error.message }
     // Export/compiler faults must not disclose source rows or provider response bodies.
     return { status: 503, code: 'unavailable', message: 'The native action could not complete. Check the saved resource, source query and report renderer.' }
 }
 
-export const native = { create, failure, resource, page }
+export const native = { create, failure, resource, page, csv: csv.schema }
 
-type Route = 'data_dataset' | 'data_dataset_revision' | 'data_source_summary' | 'data_published_semantic_model' | 'data_run_semantic_query' | 'data_run_draft_semantic_query' | 'data_report' | 'data_dashboard' | 'data_chart' | 'data_analyses' | 'data_run_analysis' | 'data_job'
+type Route = 'data_reserve_asset' | 'data_finalize_asset' | 'data_import_csv' | 'data_dataset' | 'data_dataset_revision' | 'data_source_summary' | 'data_published_semantic_model' | 'data_run_semantic_query' | 'data_run_draft_semantic_query' | 'data_report' | 'data_dashboard' | 'data_chart' | 'data_analyses' | 'data_run_analysis' | 'data_job'
 type Scope = { log: FastifyBaseLogger, flow: string, project: string, run: string, step: string, slot: string, claim: string }

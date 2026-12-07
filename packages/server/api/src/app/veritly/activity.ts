@@ -21,9 +21,20 @@ const sheet = body.omit({ command: true }).extend({ agent: z.string().min(1), ta
 const data = '@activepieces/piece-veritly-data'
 const refresh = body.omit({ command: true }).extend({ resource: native.resource })
 const snapshot = body.omit({ command: true }).extend({ report: native.page })
+const csv = body.omit({ command: true }).extend({ csv: native.csv })
 const threshold = z.object({ step: z.string().min(1).max(128), testing: z.boolean(), query: strict.WorkflowQuery, above: z.boolean(), value: z.number().finite() }).strict()
 
 export const activities: FastifyPluginAsyncZod = async (app) => {
+    app.post('/worker/csv-imports', {
+        bodyLimit: 12 * 1024 * 1024,
+        config: { security: securityAccess.engine() }, schema: { body: csv },
+    }, async (request, reply) => {
+        const ctx = await scope(request, request.body.step, 'import_csv', data)
+        return native.create({ ...ctx, ...request.body, log: request.log }).then((client) => client.csv(request.body.csv)).catch((error: unknown) => {
+            const failure = native.failure(error)
+            return reply.status(failure.status).send({ code: failure.code, message: failure.message })
+        })
+    })
     app.post('/worker/refreshes', {
         config: { security: securityAccess.engine() }, schema: { body: refresh },
     }, async (request, reply) => {
