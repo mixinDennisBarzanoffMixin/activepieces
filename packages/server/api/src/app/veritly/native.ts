@@ -11,12 +11,28 @@ import { flowRunRepo } from '../flows/flow-run/flow-run-service'
 import { projectRepo } from '../project/project-repo'
 import { binding } from './binding'
 import { csv } from './csv'
+import { mail } from './mail'
 
 const resource = z.object({ kind: z.enum(['dataset', 'model']), id: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/), revision: z.number().int().positive() }).strict()
 const page = z.object({ surface: z.enum(['report', 'dashboard']), id: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/), revision: z.number().int().positive(), page: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/).optional(), format: z.enum(['pdf', 'png']) }).strict()
 
 class Client {
     constructor(private readonly ctx: Scope & { mapped: string }) {}
+
+    async email(input: z.infer<typeof mail.schema>) {
+        const entry = await this.call({ route: 'data_report', id: input.report.id })
+        if (entry.state !== 'ready') throw new Failure('conflict', 409, 'Upgrade the saved report before emailing it.')
+        // The email shows a picture of the page as it is now; the PDF from the export step travels beside it.
+        const preview = await this.export({ surface: 'report', ...input.report, format: 'png' })
+        const page = entry.report.spec.definition.pages.find((item) => item.id === input.report.page)
+        if (!page) throw new Failure('missing', 404, 'The saved report page was not found.')
+        return mail.report({
+            // Reports have no address of their own yet; the link opens their project.
+            to: input.to, numbers: input.numbers, name: entry.report.spec.title, page: page.title, link: `/${encodeURIComponent(this.ctx.mapped)}`,
+            file: input.file === null ? null : { name: input.file.name, data: Buffer.from(input.file.data, 'base64') },
+            preview: Buffer.from(preview.data, 'base64'),
+        })
+    }
 
     async csv(input: z.infer<typeof csv.schema>) {
         const run = await flowRunRepo().findOneByOrFail({ id: this.ctx.run, flowId: this.ctx.flow, projectId: this.ctx.project })
@@ -223,13 +239,14 @@ async function create(ctx: Scope) {
 
 function failure(error: unknown) {
     if (error instanceof csv.Error) return { status: 422, code: error.code, message: error.message }
+    if (error instanceof mail.Error) return { status: 503, code: error.code, message: error.message }
     if (error instanceof ExportError) return { status: 422, code: error.code, message: error.message.slice(0, 512) }
     if (error instanceof Failure) return { status: error.status, code: error.code, message: error.message }
     // Export/compiler faults must not disclose source rows or provider response bodies.
     return { status: 503, code: 'unavailable', message: 'The native action could not complete. Check the saved resource, source query and report renderer.' }
 }
 
-export const native = { create, failure, resource, page, csv: csv.schema }
+export const native = { create, failure, resource, page, csv: csv.schema, email: mail.schema }
 
 type Route = 'data_reserve_asset' | 'data_finalize_asset' | 'data_import_csv' | 'data_dataset' | 'data_dataset_revision' | 'data_source_summary' | 'data_published_semantic_model' | 'data_run_semantic_query' | 'data_run_draft_semantic_query' | 'data_report' | 'data_dashboard' | 'data_chart' | 'data_analyses' | 'data_run_analysis' | 'data_job'
 type Scope = { log: FastifyBaseLogger, flow: string, project: string, run: string, step: string, slot: string, claim: string }

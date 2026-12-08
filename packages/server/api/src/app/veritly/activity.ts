@@ -22,6 +22,7 @@ const data = '@activepieces/piece-veritly-data'
 const refresh = body.omit({ command: true }).extend({ resource: native.resource })
 const snapshot = body.omit({ command: true }).extend({ report: native.page })
 const csv = body.omit({ command: true }).extend({ csv: native.csv })
+const email = body.omit({ command: true }).extend({ email: native.email })
 const threshold = z.object({ step: z.string().min(1).max(128), testing: z.boolean(), query: strict.WorkflowQuery, above: z.boolean(), value: z.number().finite() }).strict()
 
 export const activities: FastifyPluginAsyncZod = async (app) => {
@@ -49,6 +50,16 @@ export const activities: FastifyPluginAsyncZod = async (app) => {
     }, async (request, reply) => {
         const ctx = await scope(request, request.body.step, 'export_report', data)
         return native.create({ ...ctx, ...request.body, log: request.log }).then((client) => client.export(request.body.report)).catch((error: unknown) => {
+            const failure = native.failure(error)
+            return reply.status(failure.status).send({ code: failure.code, message: failure.message })
+        })
+    })
+    app.post('/worker/emails', {
+        bodyLimit: 13 * 1024 * 1024,
+        config: { security: securityAccess.engine() }, schema: { body: email },
+    }, async (request, reply) => {
+        const ctx = await scope(request, request.body.step, 'email_report', data)
+        return native.create({ ...ctx, ...request.body, log: request.log }).then((client) => client.email(request.body.email)).catch((error: unknown) => {
             const failure = native.failure(error)
             return reply.status(failure.status).send({ code: failure.code, message: failure.message })
         })

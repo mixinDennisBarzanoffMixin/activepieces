@@ -13,6 +13,8 @@
       "@veritly/contracts/*": ["../veritly-contracts/typescript/src/*"],
       "@veritly/report-export": ["../app/src/context/file/features/analytics/export.ts"],
       "@veritly/chart/render": ["../veritly-chart/src/render.ts"],
+      "@veritly/email": ["../veritly-email/src/index.tsx"],
+      "@veritly/email/smtp": ["../veritly-email/src/smtp.ts"],
       "zod": ["node_modules/zod"],
       "tslib": ["node_modules/tslib"]
     }

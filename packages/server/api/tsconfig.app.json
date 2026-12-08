@@ -17,8 +17,11 @@
       "@veritly/contracts": ["../veritly-contracts/typescript/src/index.ts"],
       "@veritly/contracts/*": ["../veritly-contracts/typescript/src/*"],
       "@veritly/report-export": ["../app/src/context/file/features/analytics/export.ts"],
-      "@veritly/chart/render": ["../veritly-chart/src/render.ts"]
-    }
+      "@veritly/chart/render": ["../veritly-chart/src/render.ts"],
+      "@veritly/email": ["../veritly-email/src/index.tsx"],
+      "@veritly/email/smtp": ["../veritly-email/src/smtp.ts"]
+    },
+    "jsx": "react-jsx"
   },
   "exclude": ["jest.config.ts", "src/**/*.spec.ts", "src/**/*.test.ts"],
   "include": ["src/**/*.ts", "types/**/*.d.ts"]
