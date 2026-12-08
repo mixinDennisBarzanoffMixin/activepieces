@@ -64,6 +64,8 @@ export const FlowRun = z.object({
     parentRunId: z.string().optional(),
     failParentOnFailure: z.boolean(),
     triggeredBy: z.string().optional(),
+    // Veritly identities the run executed as, oldest first; empty when none was recorded.
+    runners: z.array(z.string()).optional(),
     tags: z.array(z.string()).optional(),
     flowVersionId: z.string(),
     flowVersion: z.object({

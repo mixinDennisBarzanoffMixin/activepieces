@@ -50,6 +50,7 @@ import {
     OfficeOutboxEntity,
     OfficeRegistrationEntity,
 } from '../veritly/office/office-inbox-entity'
+import { RunnerEntity } from '../veritly/runner-entity'
 import { DatabaseType } from './database-type'
 import { createPGliteDataSource } from './pglite-connection'
 import { createPostgresDataSource } from './postgres-connection'
@@ -59,6 +60,7 @@ const databaseType = system.get(AppSystemProp.DB_TYPE)
 function getEntities(): EntitySchema<unknown>[] {
     return [
         BindingEntity,
+        RunnerEntity,
         AuditEntity,
         DeliveryEntity,
         EventEntity,

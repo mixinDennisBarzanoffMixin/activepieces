@@ -19,8 +19,9 @@ import { SharedFlowRunner1804000000000 } from './migration/postgres/180400000000
 import { RunnerFence1805000000000 } from './migration/postgres/1805000000000-RunnerFence'
 import { NativeFailure1806000000000 } from './migration/postgres/1806000000000-NativeFailure'
 import { ProjectRestore1807000000000 } from './migration/postgres/1807000000000-ProjectRestore'
+import { RunRunners1809000000000 } from './migration/postgres/1809000000000-RunRunners'
 
-export const getMigrations = () => [Community1794500000000, AddVeritlyOfficeInbox1795000000000, Membership1796000000000, Bindings1797000000000, Ingress1798000000000, IngressRetention1799000000000, RunAttempts1800000000000, AuditDelivery1801000000000, AuditFailure1802000000000, WebhookExpiry1803000000000, SharedFlowRunner1804000000000, RunnerFence1805000000000, NativeFailure1806000000000, ProjectRestore1807000000000, HistoryPreviews1808000000000]
+export const getMigrations = () => [Community1794500000000, AddVeritlyOfficeInbox1795000000000, Membership1796000000000, Bindings1797000000000, Ingress1798000000000, IngressRetention1799000000000, RunAttempts1800000000000, AuditDelivery1801000000000, AuditFailure1802000000000, WebhookExpiry1803000000000, SharedFlowRunner1804000000000, RunnerFence1805000000000, NativeFailure1806000000000, ProjectRestore1807000000000, HistoryPreviews1808000000000, RunRunners1809000000000]
 
 export const createPostgresDataSource = (): DataSource => {
     const config = {

@@ -1,8 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
 import React, { useEffect } from 'react';
-import { z } from 'zod';
 import { Route, Routes } from 'react-router-dom';
 
+import { BuilderExtensions } from '@/app/builder/extensions';
 import { FlowRunPage } from '@/app/routes/runs/id';
 import { LoadingSpinner } from '@/components/custom/spinner';
 import { RunsTable } from '@/features/flow-runs';
@@ -10,6 +10,7 @@ import { flowsApi } from '@/features/flows';
 import { setVeritlyProjectId } from '@/lib/api';
 
 import type { VeritlyAutomationEditorProps } from './veritly-editor';
+import { VeritlyRanAs } from './veritly-ran-as';
 
 type Props = Pick<
   VeritlyAutomationEditorProps,
@@ -46,24 +47,22 @@ export function VeritlyRuns(props: Props) {
       </div>
     );
   }
-  const meta = z
-    .object({
-      veritly: z.object({
-        creatorUserId: z.string(),
-        runnerUserId: z.string().optional(),
-      }),
-    })
-    .parse(flow.data.metadata);
-  const runner = meta.veritly.runnerUserId || meta.veritly.creatorUserId;
   return (
     <div className="h-full w-full overflow-auto p-4">
-      <Routes>
-        <Route
-          path="/projects/:projectId/runs"
-          element={<RunsTable ranAs={props.people[runner] || runner} />}
-        />
-        <Route path="/projects/:projectId/runs/:runId" element={<FlowRunPage />} />
-      </Routes>
+      <BuilderExtensions.Provider
+        value={{ identity: <VeritlyRanAs people={props.people} /> }}
+      >
+        <Routes>
+          <Route
+            path="/projects/:projectId/runs"
+            element={<RunsTable people={props.people} />}
+          />
+          <Route
+            path="/projects/:projectId/runs/:runId"
+            element={<FlowRunPage />}
+          />
+        </Routes>
+      </BuilderExtensions.Provider>
     </div>
   );
 }

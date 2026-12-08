@@ -182,6 +182,7 @@ export const BuilderHeader = () => {
 
   const rightContent = (
     <div className="flex items-center justify-center gap-4">
+      {extensions.identity}
       {extensions.actions}
       {!extensions.actions && showSupport && (
         <Button

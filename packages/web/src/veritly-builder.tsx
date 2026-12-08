@@ -28,6 +28,7 @@ import { authenticationSession } from '@/lib/authentication-session';
 
 import { VeritlyProperties } from './veritly-properties';
 import { VeritlyQuestion } from './veritly-question';
+import { VeritlyRanAs } from './veritly-ran-as';
 import { VeritlyRecipe, setup } from './veritly-recipe';
 import { ActivepiecesSave } from './veritly-save';
 import { VeritlyTools } from './veritly-tools';
@@ -133,12 +134,16 @@ function Actions(props: { people: Record<string, string>; editable: boolean }) {
   }, [start]);
   return (
     <>
-      <span
-        className="text-xs text-muted-foreground"
-        title={`Runs as ${props.people[person] || person}`}
-      >
-        Runs as {props.people[person] || person}
-      </span>
+      {run ? (
+        <VeritlyRanAs people={props.people} />
+      ) : (
+        <span
+          className="text-xs text-muted-foreground"
+          title={`Runs as ${props.people[person] || person}`}
+        >
+          Runs as {props.people[person] || person}
+        </span>
+      )}
       {!props.editable && (
         <span className="text-xs text-muted-foreground">Viewing only</span>
       )}

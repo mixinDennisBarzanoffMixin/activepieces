@@ -50,7 +50,7 @@ type RunsTableColumnsProps = {
   onViewError: (run: FlowRun) => void;
   onViewRun: (run: FlowRun) => void;
   canViewInternalError: boolean;
-  ranAs?: string;
+  people?: Record<string, string>;
 };
 export const runsTableColumns = ({
   setSelectedRows,
@@ -63,7 +63,7 @@ export const runsTableColumns = ({
   onViewError,
   onViewRun,
   canViewInternalError,
-  ranAs,
+  people,
 }: RunsTableColumnsProps): ColumnDef<RowDataWithActions<FlowRun>>[] => [
   {
     id: 'select',
@@ -308,10 +308,10 @@ export const runsTableColumns = ({
       );
     },
   },
-  ...(ranAs
+  ...(people
     ? [
         {
-          accessorKey: 'triggeredBy',
+          accessorKey: 'runners',
           header: ({ column }) => (
             <DataTableColumnHeader
               column={column}
@@ -319,9 +319,15 @@ export const runsTableColumns = ({
               icon={Workflow}
             />
           ),
-          cell: () => (
+          cell: ({ row }) => (
             <div className="text-left">
-              <TruncatedColumnTextValue value={ranAs} />
+              <TruncatedColumnTextValue
+                value={
+                  row.original.runners
+                    ?.map((id) => people[id] || id)
+                    .join(', ') || t('Unknown')
+                }
+              />
             </div>
           ),
         } satisfies ColumnDef<RowDataWithActions<FlowRun>>,

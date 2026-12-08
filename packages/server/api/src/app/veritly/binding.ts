@@ -14,6 +14,7 @@ import { projectRepo } from '../project/project-repo'
 import { denied } from './authority'
 import { BindingEntity } from './binding-entity'
 import { failure, Payload } from './notice'
+import { runners } from './runners'
 import { authority, edge } from './veritly-edge'
 import { HeaderRequest, headers } from './veritly-header'
 
@@ -79,7 +80,15 @@ export const binding = (log: FastifyBaseLogger) => ({
             await repo().save({ flowId: flow, person, credential: await encryptUtils.encryptString(value.credential) })
         } })
     },
-    async permit(input: { flow: string, project: string, run: string, step: string, claim: string, operation: WorkflowOperation }) {
+    async permit(input: Grant) {
+        return (await binding(log).grant(input)).token
+    },
+    // Starting (or resuming) a run records the identity this admission was checked against.
+    async admit(input: Omit<Grant, 'step' | 'operation'>) {
+        const granted = await binding(log).grant({ ...input, step: 'dispatch', operation: 'dispatch' })
+        await runners.record({ runId: input.run, flowId: input.flow, projectId: input.project, person: granted.person })
+    },
+    async grant(input: Grant) {
         // A worker can name a flow, but cannot supply or see its owner's consent credential.
         const flow = await flowService(log).getOneOrThrow({ id: input.flow, projectId: input.project })
         const row = await repo().findOneBy({ flowId: input.flow })
@@ -95,7 +104,7 @@ export const binding = (log: FastifyBaseLogger) => ({
             operation: input.operation,
             credential: await encryptUtils.decryptString(row.credential),
         })
-        return decodeRouteResponse('server', 'workflow_permit', res.status, res.data).token
+        return { token: decodeRouteResponse('server', 'workflow_permit', res.status, res.data).token, person: row.person }
     },
     async revoke(request: HeaderRequest, flow: string, project: string) {
         const values = headers(request, 'authorization')
@@ -104,6 +113,8 @@ export const binding = (log: FastifyBaseLogger) => ({
         await call('workflow_revoke', mapped, values[0]!.slice(7), undefined, flow)
     },
 })
+
+type Grant = { flow: string, project: string, run: string, step: string, claim: string, operation: WorkflowOperation }
 
 function scope(input: { step: string, slot: string }) {
     // Parallel loop iterations have separate grants; replacing one claim cannot

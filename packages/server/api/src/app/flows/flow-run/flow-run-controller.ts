@@ -28,6 +28,7 @@ import { securityAccess } from '../../core/security/authorization/fastify-securi
 import { system } from '../../helper/system/system'
 import { userService } from '../../user/user-service'
 import { runMutation } from '../../veritly/ownership'
+import { runners } from '../../veritly/runners'
 import { FlowRunEntity } from './flow-run-entity'
 import { flowRunService } from './flow-run-service'
 
@@ -36,7 +37,7 @@ const DEFAULT_PAGING_LIMIT = 10
 export const flowRunController: FastifyPluginAsyncZod = async (app) => {
     app.addHook('preHandler', runMutation)
     app.get('/', ListRequest, async (request) => {
-        return flowRunService(request.log).list({
+        const page = await flowRunService(request.log).list({
             projectId: request.query.projectId,
             flowId: request.query.flowId,
             attemptRoot: request.query.attemptRoot,
@@ -52,6 +53,7 @@ export const flowRunController: FastifyPluginAsyncZod = async (app) => {
             flowRunIds: request.query.flowRunIds,
             includeArchived: request.query.includeArchived,
         })
+        return { ...page, data: await runners.attach(request.query.projectId, page.data) }
     })
 
     app.get('/count-by-status', CountByStatusRouteConfig, async (request) => {
@@ -72,7 +74,8 @@ export const flowRunController: FastifyPluginAsyncZod = async (app) => {
                 id: request.params.id,
             })
             const canViewInternalError = system.getEdition() !== ApEdition.CLOUD && await isRequesterPlatformAdmin(request)
-            await reply.send(canViewInternalError ? flowRun : omit(flowRun, ['internalError']))
+            const [run] = await runners.attach(request.projectId, [flowRun])
+            await reply.send(canViewInternalError ? run : omit(run, ['internalError']))
         },
     )
 

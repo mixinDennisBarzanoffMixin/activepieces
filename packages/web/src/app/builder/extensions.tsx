@@ -5,6 +5,7 @@ import { GenericPropertiesForm } from './piece-properties/generic-properties-for
 type Properties = React.ComponentProps<typeof GenericPropertiesForm>;
 type Extensions = {
   actions?: ReactNode;
+  identity?: ReactNode;
   notice?: ReactNode;
   output?: ReactNode;
   properties?: ComponentType<Properties>;
