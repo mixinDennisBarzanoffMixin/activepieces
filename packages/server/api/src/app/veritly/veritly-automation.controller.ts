@@ -6,16 +6,17 @@ import { distributedLock } from '../database/redis-connections'
 import { flowRepo } from '../flows/flow/flow.repo'
 import { flowService } from '../flows/flow/flow.service'
 import { flowVersionService } from '../flows/flow-version/flow-version.service'
+import { audit } from './audit'
 import { denied } from './authority'
 import { binding } from './binding'
+import { previews } from './history-previews'
+import { refusal, target } from './target'
 import {
     getVeritlyContext,
     getVeritlySessionResponse,
     resolveVeritlySession,
 } from './veritly-auth'
 import { writer } from './veritly-writer'
-import { previews } from './history-previews'
-import { audit } from './audit'
 
 const ErrorResponse = z.object({ error: z.string() })
 const Automation = z.object({ path: z.string(), flowId: z.string(), displayName: z.string() })
@@ -141,6 +142,7 @@ export const veritlyAutomationController: FastifyPluginAsyncZod = async (app) =>
             veritlyProjectId,
         })
         const project = ctx.project
+        if (!target(request.body.path)) return reply.status(StatusCodes.BAD_REQUEST).send({ error: refusal })
         return distributedLock(request.log).runExclusive({ key: `flow-create-${project.id}`, timeoutInSeconds: 5, fn: async () => {
             const flows = await listing({ project: project.id, log: request.log })
             const existing = flows.find((item) => flowPath(item, veritlyProjectId) === request.body.path)
@@ -195,6 +197,7 @@ export const veritlyAutomationController: FastifyPluginAsyncZod = async (app) =>
         const project = ctx.project
         const flow = await flowService(request.log).getOnePopulated({ id: request.params.flowId, projectId: project.id })
         if (!flow || !flowPath(flow, scope)) return reply.status(StatusCodes.NOT_FOUND).send({ error: 'automation not found' })
+        if (!target(request.body.path)) return reply.status(StatusCodes.BAD_REQUEST).send({ error: refusal })
         const ops: FlowOperationRequest[] = [
             { type: FlowOperationType.CHANGE_NAME, request: { displayName: request.body.displayName } },
             {
