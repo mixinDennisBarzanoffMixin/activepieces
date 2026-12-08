@@ -159,5 +159,20 @@ export class ActivepiecesWorkspaceDriver
     if (value.name !== undefined && typeof value.name !== 'string') {
       throw new Error('Activepieces iframe payload has an invalid name');
     }
+    const version = (item: unknown) =>
+      record(item) &&
+      typeof item.version === 'string' &&
+      typeof item.number === 'number';
+    if (
+      value.history !== undefined &&
+      !(
+        record(value.history) &&
+        version(value.history) &&
+        (value.history.previous === undefined ||
+          version(value.history.previous))
+      )
+    ) {
+      throw new Error('Activepieces iframe payload has invalid history');
+    }
   }
 }

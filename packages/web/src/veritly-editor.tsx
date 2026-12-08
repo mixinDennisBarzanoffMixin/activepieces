@@ -37,6 +37,7 @@ import { api, setVeritlyProjectId } from '@/lib/api';
 import { authenticationSession } from '@/lib/authentication-session';
 
 import { VeritlyBuilder } from './veritly-builder';
+import { VeritlyHistory, VeritlyHistoryVersions } from './veritly-history';
 import { VeritlyRuns } from './veritly-runs';
 import { ActivepiecesSave } from './veritly-save';
 
@@ -50,6 +51,7 @@ export type VeritlyAutomationEditorProps = {
   people: Record<string, string>;
   view?: 'runs';
   run?: string;
+  history?: VeritlyHistoryVersions;
 };
 
 type RootProps = VeritlyAutomationEditorProps & {
@@ -284,7 +286,17 @@ export default function VeritlyAutomationEditorRoot(props: RootProps) {
                       ]}
                     >
                       <Suspense fallback={<LoadingSpinner isLarge={true} />}>
-                        {props.view === 'runs' ? (
+                        {props.history ? (
+                          <VeritlyHistory
+                            flowId={props.flowId}
+                            projectId={props.projectId}
+                            history={props.history}
+                            loaded={() =>
+                              props.register(() => Promise.resolve())
+                            }
+                            failed={props.failed}
+                          />
+                        ) : props.view === 'runs' ? (
                           <VeritlyRuns {...props} />
                         ) : (
                           <VeritlyAutomationEditor {...props} />

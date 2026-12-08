@@ -6,15 +6,17 @@ import {
 } from '@activepieces/shared';
 import { useDraggable } from '@dnd-kit/core';
 import { Handle, NodeProps, Position } from '@xyflow/react';
-import React, { useMemo } from 'react';
+import React, { useContext, useMemo } from 'react';
 
 import { useBuilderStateContext } from '@/app/builder/builder-hooks';
 import { PieceSelector } from '@/app/builder/pieces-selector';
 import { LoopIterationInput } from '@/app/builder/run-details/loop-iteration-input';
 import { RightSideBarType } from '@/app/builder/types';
+import { flowRunUtils } from '@/features/flow-runs';
 import { stepsHooks } from '@/features/pieces';
 import { cn } from '@/lib/utils';
 
+import { StepChangeContext, stepChangeStyle } from '../../step-change';
 import { flowCanvasConsts } from '../../utils/consts';
 import { flowCanvasUtils } from '../../utils/flow-canvas-utils';
 import { ApStepNode } from '../../utils/types';
@@ -54,6 +56,12 @@ const ApStepCanvasNode = React.memo(
     const { stepMetadata } = stepsHooks.useStepMetadata({
       step,
     });
+    const comparison = useContext(StepChangeContext);
+    const change = comparison?.marks.get(step.name);
+    const style = change ? stepChangeStyle[change] : undefined;
+    const highlighted = comparison
+      ? comparison.selected === step.name
+      : isSelected;
     const stepIndex = useMemo(
       () => flowStructureUtil.getStepNumber(flowVersion.trigger, step.name),
       [step, flowVersion],
@@ -132,22 +140,38 @@ const ApStepCanvasNode = React.memo(
         className={cn(
           'transition-all border-box rounded-md border border-solid border-border relative overflow-visible  group',
           {
-            'border-primary': isSelected,
+            'border-primary': highlighted,
             'bg-background': !isDragging,
             'border-none': isDragging,
             'shadow-none': isDragging,
             'bg-accent': isSkipped,
             'rounded-tl-none': isTrigger,
-            'hover:border-ring': !isSelected,
+            'hover:border-ring': !highlighted,
           },
+          style?.border,
+          comparison && highlighted && 'ring-2 ring-primary ring-offset-2',
         )}
+        data-change={change}
         onClick={(e) => handleStepClick(e)}
         key={step.name}
         ref={isPieceSelectorOpened ? null : setNodeRef}
         {...stepNodeDivAttributes}
         {...stepNodeDivListeners}
       >
-        {isTrigger && <TriggerWidget isSelected={isSelected} />}
+        {isTrigger && <TriggerWidget isSelected={highlighted} />}
+        {change && style && (
+          <div className="absolute right-[1px] h-[20px] -top-[28px]">
+            <div
+              className={flowRunUtils.getStatusContainerClassName(
+                style.variant,
+                true,
+              )}
+            >
+              <span aria-hidden="true">{style.mark}</span>
+              <span>{change}</span>
+            </div>
+          </div>
+        )}
         <LoopIterationInput stepName={step.name} />
         <ApStepNodeStatusInRun stepName={step.name} />
         <ApStepNodeSkippedStatus stepName={step.name} />

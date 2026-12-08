@@ -41,8 +41,10 @@ import { useShowChevronNextToSelection } from './widgets/selection-chevron-butto
 export const FlowCanvas = React.memo(
   ({
     setHasCanvasBeenInitialised,
+    minZoom = 0.5,
   }: {
     setHasCanvasBeenInitialised: (value: boolean) => void;
+    minZoom?: number;
   }) => {
     const [
       flowVersion,
@@ -216,7 +218,7 @@ export const FlowCanvas = React.memo(
               edgesFocusable={false}
               elevateEdgesOnSelect={false}
               maxZoom={1.5}
-              minZoom={0.5}
+              minZoom={minZoom}
               panOnDrag={inGrabPanningMode ? [0, 1] : [1]}
               zoomOnDoubleClick={false}
               panOnScroll={true}
