@@ -252,9 +252,13 @@ export function DataTable<
     },
   });
 
+  // Some filters only drive the server query and have no column; getColumn logs an error for those.
+  const columnFor = (id: string) =>
+    table.getAllLeafColumns().find((column) => column.id === id);
+
   useEffect(() => {
     filters?.forEach((filter) => {
-      const column = table.getColumn(filter.accessorKey);
+      const column = columnFor(filter.accessorKey);
       const values = searchParams.getAll(filter.accessorKey);
       if (column && values) {
         column.setFilterValue(values);
@@ -332,7 +336,7 @@ export function DataTable<
                 filters.map((filter) => (
                   <DataTableFilter
                     key={filter.accessorKey}
-                    column={table.getColumn(filter.accessorKey)}
+                    column={columnFor(filter.accessorKey)}
                     {...filter}
                   />
                 ))}
