@@ -37,9 +37,9 @@ export const dispatch: JobInterceptor = {
             if (version.flowId !== flow.id) return denied()
             const project = await projectRepo().findOneByOrFail({ id: flow.projectId })
             await connections.assert({ version, project: flow.projectId, platform: project.platformId, person: flow.ownerId })
-            const target = { flow: data.data.flowId, project: data.data.projectId, claim: input.token }
-            if (data.data.runId !== undefined) return binding(input.log).admit({ ...target, run: data.data.runId })
-            await binding(input.log).permit({ ...target, run: createHash('sha256').update(input.jobId).digest('hex'), step: 'dispatch', operation: 'dispatch' })
+            const grant = { flow: data.data.flowId, project: data.data.projectId, claim: input.token }
+            if (data.data.runId !== undefined) return binding(input.log).admit({ ...grant, run: data.data.runId })
+            await binding(input.log).permit({ ...grant, run: createHash('sha256').update(input.jobId).digest('hex'), step: 'dispatch', operation: 'dispatch' })
         }
         return admit().then<InterceptorResult>(() => ({ verdict: InterceptorVerdict.ALLOW })).catch<InterceptorResult>(async (err: unknown) => {
             if (!(err instanceof ActivepiecesError)) return { verdict: InterceptorVerdict.REJECT, delayInMs: 5000 }
