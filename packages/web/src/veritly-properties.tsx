@@ -75,9 +75,21 @@ function Form(props: Properties) {
       catalog.files({
         project: context.project,
         base: context.services.office,
+        kind: 'cell',
         signal,
       }),
     enabled: native && Boolean(props.props.file),
+  });
+  const docs = useQuery({
+    queryKey: ['veritly-docs', context.project],
+    queryFn: ({ signal }) =>
+      catalog.files({
+        project: context.project,
+        base: context.services.office,
+        kind: 'word',
+        signal,
+      }),
+    enabled: native && action === 'write_query_doc',
   });
   const book = files.data?.find((row) => row.id === input?.file);
   const sheets = useQuery({
@@ -137,6 +149,18 @@ function Form(props: Properties) {
             label: 'Worksheet',
             required: true,
             rows: sheets.data || [],
+          }),
+        }
+      : {}),
+    ...(action === 'write_query_doc'
+      ? {
+          doc: dropdown({
+            label: 'Doc',
+            required: true,
+            rows: (docs.data || []).map((row) => ({
+              id: row.id,
+              name: row.path,
+            })),
           }),
         }
       : {}),
@@ -224,7 +248,7 @@ function Form(props: Properties) {
   return (
     <>
       {action === 'webhook' && <VeritlyHook editable={!props.disabled} />}
-      {[models, datasets, reports, files, sheets, published].some(
+      {[models, datasets, reports, files, docs, sheets, published].some(
         (query) => query.isError,
       ) && (
         <p role="alert" className="text-sm text-destructive">

@@ -203,7 +203,12 @@ export const catalog = {
       }),
     );
   },
-  async files(props: { project: string; base: string; signal?: AbortSignal }) {
+  async files(props: {
+    project: string;
+    base: string;
+    kind: 'cell' | 'word';
+    signal?: AbortSignal;
+  }) {
     const page = async (
       cursor: string | null,
     ): Promise<z.infer<typeof officepage>['items']> => {
@@ -220,6 +225,6 @@ export const catalog = {
         ...(value.nextCursor ? await page(value.nextCursor) : []),
       ];
     };
-    return (await page(null)).filter((row) => row.kind === 'cell');
+    return (await page(null)).filter((row) => row.kind === props.kind);
   },
 };

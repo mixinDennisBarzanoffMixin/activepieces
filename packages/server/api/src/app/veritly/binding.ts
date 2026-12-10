@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { safeHttp } from '@activepieces/server-utils'
-import { FlowExpiries, WorkflowActivityCommand, WorkflowAgentCommand, WorkflowOperation, WorkflowQuery, WorkflowSheet } from '@veritly/contracts'
+import { FlowExpiries, WorkflowActivityCommand, WorkflowAgentCommand, WorkflowOperation, WorkflowDoc, WorkflowQuery, WorkflowSheet } from '@veritly/contracts'
 import { decodeRouteResponse, routes } from '@veritly/contracts/client'
 import { FastifyBaseLogger } from 'fastify'
 import { z } from 'zod'
@@ -56,6 +56,17 @@ export const binding = (log: FastifyBaseLogger) => ({
         const project = schema.parse((await projectRepo().findOneByOrFail({ id: input.project })).metadata).veritly.projectId
         const res = await call('workflow_sheet', project, undefined, { token, slot: input.slot, agent: input.agent, target: input.target })
         return decodeRouteResponse('server', 'workflow_sheet', res.status, res.data)
+    },
+    async doc(input: { flow: string, project: string, run: string, step: string, claim: string, slot: string, query: string, target: WorkflowDoc }) {
+        const run = await flowRunRepo().findOneBy({ id: input.run, flowId: input.flow, projectId: input.project })
+        if (!run) return denied()
+        // A retry attempt continues the root run's write, so a Doc is never appended to twice.
+        const root = run.attempt === 1 ? run.id : run.attemptRoot
+        if (!root) return denied()
+        const token = await binding(log).permit({ ...input, run: root, step: scope(input), operation: 'write' })
+        const project = schema.parse((await projectRepo().findOneByOrFail({ id: input.project })).metadata).veritly.projectId
+        const res = await call('workflow_doc', project, undefined, { token, slot: input.slot, query: input.query, target: input.target })
+        return decodeRouteResponse('server', 'workflow_doc', res.status, res.data)
     },
     async agent(input: { flow: string, project: string, run: string, step: string, claim: string, slot: string, command: WorkflowAgentCommand }) {
         const token = await binding(log).permit({ ...input, step: scope(input), operation: 'ai' })
@@ -122,14 +133,14 @@ function scope(input: { step: string, slot: string }) {
     return createHash('sha256').update(JSON.stringify([input.step, input.slot])).digest('hex')
 }
 
-async function call(route: 'flow_notification' | 'flow_expiries' | 'workflow_binding' | 'workflow_permit' | 'workflow_revoke' | 'workflow_activity' | 'workflow_agent' | 'workflow_sheet' | 'workflow_threshold', project: string, token: string | undefined, body: unknown, flow = '') {
+async function call(route: 'flow_notification' | 'flow_expiries' | 'workflow_binding' | 'workflow_permit' | 'workflow_revoke' | 'workflow_activity' | 'workflow_agent' | 'workflow_sheet' | 'workflow_doc' | 'workflow_threshold', project: string, token: string | undefined, body: unknown, flow = '') {
     const res = await safeHttp.axios.request({
         url: new URL(routes[route].path.replace('{project}', encodeURIComponent(project)).replace('{flow}', encodeURIComponent(flow)), edge()).toString(),
         method: route === 'workflow_revoke' ? 'DELETE' : 'POST',
         data: body,
         headers: { host: authority(), ...(token === undefined ? {} : { authorization: `Bearer ${token}`, 'x-veritly-project-id': project }) },
         // These two run a background model query before answering.
-        timeout: route === 'workflow_activity' || route === 'workflow_threshold' ? 50000 : 5000,
+        timeout: route === 'workflow_activity' || route === 'workflow_threshold' || route === 'workflow_doc' ? 50000 : 5000,
         maxRedirects: 0,
         maxBodyLength: route === 'flow_expiries' ? 64 * 1024 : route === 'workflow_agent' ? 32 * 1024 : 16 * 1024,
         maxContentLength: 32 * 1024,
@@ -142,6 +153,14 @@ async function call(route: 'flow_notification' | 'flow_expiries' | 'workflow_bin
     if ((route === 'flow_notification' || route === 'flow_expiries') && [403, 404].includes(res.status)) return { status: res.status, data: '' }
     if ([401, 403, 404].includes(res.status)) return denied()
     if (route === 'workflow_revoke' && res.status === 204) return { status: res.status, data: '' }
+    if (route === 'workflow_doc' && res.status === 409) throw new DocError(409, 'The Doc changed after this step started. Run the flow again to write to its latest version.')
+    if (route === 'workflow_doc' && [400, 422].includes(res.status)) throw new DocError(422, 'Choose a Doc and give the section a title, then try again.')
     if (res.status !== 200 || typeof res.data !== 'string') throw new Error('Workflow authorization is unavailable. Try again.')
     return { status: res.status, data: res.data }
+}
+
+export class DocError extends Error {
+    constructor(readonly status: number, message: string) {
+        super(message)
+    }
 }

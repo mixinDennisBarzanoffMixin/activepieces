@@ -8,7 +8,7 @@ import { securityAccess } from '../core/security/authorization/fastify-security'
 import { flowService } from '../flows/flow/flow.service'
 import { flowVersionService } from '../flows/flow-version/flow-version.service'
 import { denied } from './authority'
-import { binding } from './binding'
+import { binding, DocError } from './binding'
 import { native } from './native'
 
 const body = z.object({
@@ -18,6 +18,7 @@ const body = z.object({
 }).strict()
 const agent = body.extend({ command: strict.WorkflowAgentCommand })
 const sheet = body.omit({ command: true }).extend({ agent: z.string().min(1), target: strict.WorkflowSheet })
+const doc = body.omit({ command: true }).extend({ query: z.string().uuid(), target: strict.WorkflowDoc })
 const data = '@activepieces/piece-veritly-data'
 const refresh = body.omit({ command: true }).extend({ resource: native.resource })
 const snapshot = body.omit({ command: true }).extend({ report: native.page })
@@ -87,6 +88,16 @@ export const activities: FastifyPluginAsyncZod = async (app) => {
         schema: { body: sheet, response: { 200: strict.WorkflowSheetReceipt } },
     }, async (request) => {
         return binding(request.log).sheet({ ...await scope(request, request.body.step, 'write_summary', '@activepieces/piece-veritly-office'), ...request.body })
+    })
+    app.post('/worker/docs', {
+        config: { security: securityAccess.engine() },
+        schema: { body: doc, response: { 200: strict.WorkflowDocReceipt } },
+    }, async (request, reply) => {
+        const ctx = await scope(request, request.body.step, 'write_query_doc', '@activepieces/piece-veritly-office')
+        return binding(request.log).doc({ ...ctx, ...request.body }).catch((error: unknown) => {
+            if (!(error instanceof DocError)) throw error
+            return reply.status(error.status).send({ code: error.status === 409 ? 'conflict' : 'invalid', message: error.message })
+        })
     })
 }
 
