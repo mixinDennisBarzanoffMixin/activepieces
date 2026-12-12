@@ -38,10 +38,14 @@ class Client {
         const run = await flowRunRepo().findOneByOrFail({ id: this.ctx.run, flowId: this.ctx.flow, projectId: this.ctx.project })
         const root = run.attempt === 1 ? run.id : run.attemptRoot
         if (!root) throw new Failure('denied', 403, 'The CSV import has no root run.')
+        const id = input.id === undefined ? csv.identity(this.ctx) : input.id
+        // An explicit target must already exist; a typo must never create a new destination.
+        const target = input.id === undefined ? undefined : await this.call({ route: 'data_dataset', id })
+        const name = input.name === undefined && target ? target.spec.name : csv.name(input)
         const bytes = input.data === undefined ? await csv.download(input.url!) : Buffer.from(input.data, 'base64')
         if (!bytes.length || bytes.length > 8 * 1024 * 1024) throw new Failure('limit', 422, 'The CSV must contain between 1 byte and 8 MiB.')
         const reserved = await this.call({ route: 'data_reserve_asset', id: '', key: 'csv-reserve', run: root, body: {
-            name: `${input.name}.csv`, format: { kind: 'csv' }, size: bytes.length, checksum: createHash('sha256').update(bytes).digest('hex'),
+            name: `${name}.csv`, format: { kind: 'csv' }, size: bytes.length, checksum: createHash('sha256').update(bytes).digest('hex'),
         } })
         const receipt = reserved.kind === 'complete' ? reserved.receipt : await (async () => {
             await csv.upload(reserved.upload, bytes)
@@ -57,8 +61,8 @@ class Client {
             return finish()
         }
         await finish()
-        const dataset = await this.call({ route: 'data_import_csv', id: input.id, key: 'csv-publish', run: root, body: {
-            input: { id: receipt.dataset.spec.id, revision: receipt.dataset.spec.revision }, name: input.name,
+        const dataset = await this.call({ route: 'data_import_csv', id, key: 'csv-publish', run: root, body: {
+            input: { id: receipt.dataset.spec.id, revision: receipt.dataset.spec.revision }, name,
             mode: input.mode, expected_revision: input.revision === undefined ? null : input.revision,
         } })
         return { id: dataset.id, revision: dataset.revision, source: dataset.origin.kind === 'table' ? dataset.origin.source : null,

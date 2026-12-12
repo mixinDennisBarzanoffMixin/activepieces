@@ -1,13 +1,19 @@
 import { IframeChildBridge } from '@veritly/iframe';
 import React, {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useState,
   useSyncExternalStore,
 } from 'react';
+import { ErrorBoundary } from 'react-error-boundary';
 
-import VeritlyAutomationEditorRoot from './veritly-editor';
 import { ActivepiecesWorkspaceDriver } from './veritly-workspace-driver';
+
+const Editor = lazy(() => {
+  return import('./veritly-editor');
+});
 
 type Props = {
   origin: string;
@@ -44,14 +50,14 @@ export default function VeritlyAutomationWorkspace(props: Props) {
       if (!current) return;
       driver.register(current, run);
     },
-    [current, driver],
+    [current, driver]
   );
 
   const failed = useCallback(
     (error: Error) => {
       if (current) driver.fail(current, error);
     },
-    [current, driver],
+    [current, driver]
   );
 
   if (!current) {
@@ -63,12 +69,37 @@ export default function VeritlyAutomationWorkspace(props: Props) {
   }
 
   return (
-    <VeritlyAutomationEditorRoot
+    <ErrorBoundary
       key={`${current.request}:${epoch}`}
-      {...current.payload}
-      active={active}
-      register={register}
-      failed={failed}
-    />
+      onError={(error) =>
+        failed(error instanceof Error ? error : new Error(String(error)))
+      }
+      fallback={
+        <div
+          role="alert"
+          className="flex h-screen items-center justify-center text-sm text-destructive"
+        >
+          Couldn't open the flow. Reload the page to try again.
+        </div>
+      }
+    >
+      <Suspense
+        fallback={
+          <div
+            role="status"
+            className="flex h-screen items-center justify-center text-sm text-muted-foreground"
+          >
+            Loading flow editor…
+          </div>
+        }
+      >
+        <Editor
+          {...current.payload}
+          active={active}
+          register={register}
+          failed={failed}
+        />
+      </Suspense>
+    </ErrorBoundary>
   );
 }

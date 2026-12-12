@@ -1,7 +1,6 @@
 import './polyfills';
 import * as ReactDOM from 'react-dom/client';
 
-import './i18n';
 import VeritlyAutomationWorkspace from './veritly-workspace';
 
 const root = ReactDOM.createRoot(

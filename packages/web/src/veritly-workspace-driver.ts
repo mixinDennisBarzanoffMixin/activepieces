@@ -7,8 +7,6 @@ import type {
 } from '@veritly/iframe';
 import { BehaviorSubject } from 'rxjs';
 
-import { queryClient } from '@/app/query-client';
-
 import type { VeritlyAutomationEditorProps } from './veritly-editor';
 
 type Save = {
@@ -83,9 +81,12 @@ export class ActivepiecesWorkspaceDriver
       const current = this.#current.value;
       if (!current || current.path !== message.path)
         throw new Error('The flow changed. Reopen it.');
+      const client = await import('@/app/query-client');
+      if (current !== this.#current.value)
+        throw new Error('The flow changed. Reopen it.');
       this.#ready = Promise.withResolvers<void>();
       this.#save = undefined;
-      queryClient.removeQueries({
+      client.queryClient.removeQueries({
         queryKey: ['veritly-flow', current.payload.flowId],
       });
       this.#epoch.next(this.#epoch.value + 1);

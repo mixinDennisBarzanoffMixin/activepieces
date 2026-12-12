@@ -1,16 +1,34 @@
+import { createHash } from 'node:crypto'
 import { lookup } from 'node:dns/promises'
 import { safeHttp } from '@activepieces/server-utils'
 import type { SignedUpload } from '@veritly/contracts'
 import { z } from 'zod'
 
 const schema = z.object({
-    id: z.string().regex(/^dataset_[A-Za-z0-9_-]{1,80}$/),
-    name: z.string().min(1).max(100).regex(/^[^/\\\u0000-\u001f]+$/),
+    id: z.string().regex(/^dataset_[A-Za-z0-9_-]{1,80}$/).optional(),
+    name: z.string().trim().min(1).max(100).regex(/^[^/\\\u0000-\u001f]+$/).optional(),
+    filename: z.string().max(1024).optional(),
     mode: z.enum(['append', 'replace']),
     revision: z.number().int().positive().optional(),
     url: z.string().url().max(8192).optional(),
     data: z.string().min(4).max(12 * 1024 * 1024).regex(/^[A-Za-z0-9+/]*={0,2}$/).optional(),
 }).strict().refine((value) => (value.url === undefined) !== (value.data === undefined), 'Choose one CSV file or URL.')
+
+function identity(input: { project: string, flow: string, step: string }) {
+    return `dataset_csv_${createHash('sha256').update(JSON.stringify([input.project, input.flow, input.step])).digest('hex')}`
+}
+
+function name(input: z.infer<typeof schema>) {
+    if (input.name) return input.name
+    const path = input.url === undefined ? input.filename : new URL(input.url).pathname
+    if (!path) return 'CSV import'
+    const segment = path.split(/[\\/]/).pop()
+    if (!segment) return 'CSV import'
+    // URL decoding may fail on malformed percent escapes; reject rather than hiding a bad link.
+    const decoded = input.url === undefined ? segment : decodeURIComponent(segment)
+    const title = decoded.replace(/\.csv$/i, '').replace(/[\\/\u0000-\u001f]/g, ' ').trim().slice(0, 100)
+    return title || 'CSV import'
+}
 
 async function download(raw: string) {
     const url = new URL(raw)
@@ -53,4 +71,4 @@ class CsvError extends Error {
     }
 }
 
-export const csv = { schema, download, upload, Error: CsvError }
+export const csv = { schema, identity, name, download, upload, Error: CsvError }

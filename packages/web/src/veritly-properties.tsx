@@ -36,6 +36,8 @@ function Form(props: Properties) {
     '@activepieces/piece-veritly-',
   );
   const action = props.dynamicPropsInfo?.actionOrTriggerName;
+  const office =
+    props.dynamicPropsInfo?.pieceName === '@activepieces/piece-veritly-office';
   const input = form.watch('settings.input');
   const models = useQuery({
     queryKey: ['veritly-models', context.project],
@@ -57,7 +59,7 @@ function Form(props: Properties) {
         base: context.services.data,
         signal,
       }),
-    enabled: native && action === 'refresh_data',
+    enabled: native && ['refresh_data', 'import_csv'].includes(action || ''),
   });
   const reports = useQuery({
     queryKey: ['veritly-reports', context.project],
@@ -78,7 +80,7 @@ function Form(props: Properties) {
         kind: 'cell',
         signal,
       }),
-    enabled: native && Boolean(props.props.file),
+    enabled: office && Boolean(props.props.file),
   });
   const docs = useQuery({
     queryKey: ['veritly-docs', context.project],
@@ -104,7 +106,7 @@ function Form(props: Properties) {
         signal,
       });
     },
-    enabled: native && Boolean(book),
+    enabled: office && Boolean(book),
     gcTime: 0,
   });
   const published = useQuery({
@@ -135,7 +137,7 @@ function Form(props: Properties) {
   const report = reports.data?.find((row) => row.id === input?.id);
   const fields: PiecePropertyMap = {
     ...props.props,
-    ...(props.props.file
+    ...(office && props.props.file
       ? {
           file: dropdown({
             label: 'Workbook',
@@ -219,6 +221,25 @@ function Form(props: Properties) {
           }),
         }
       : {}),
+    ...(action === 'import_csv'
+      ? {
+          id: Property.StaticDropdown({
+            displayName: 'Existing table (optional)',
+            description:
+              'Leave this blank to create a table. Choose an existing CSV table to replace or add rows instead.',
+            required: false,
+            options: {
+              options: [
+                { label: 'Use this step’s own table', value: '' },
+                ...(datasets.data || []).map((row) => ({
+                  label: row.name,
+                  value: row.id,
+                })),
+              ],
+            },
+          }),
+        }
+      : {}),
     ...(action === 'export_report'
       ? {
           id: dropdown({
@@ -281,7 +302,7 @@ function Form(props: Properties) {
             set('id', '');
             set('revision', undefined);
           }
-          if (event.propertyName === 'file') {
+          if (office && event.propertyName === 'file') {
             set('sheet', '');
             set(
               'revision',
