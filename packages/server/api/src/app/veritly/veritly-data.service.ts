@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { safeHttp } from '@activepieces/server-utils'
 import type { PageQuery } from '@veritly/contracts'
 import {
@@ -9,8 +9,8 @@ import {
 import type { FastifyBaseLogger } from 'fastify'
 import { projectService } from '../project/project-service'
 import type { Outcome } from './outcome'
-import { authority, edge } from './veritly-edge'
-import { machineToken } from './veritly-machine-auth'
+import { binding } from './binding'
+import { agents, endpoint } from './service-endpoint'
 
 class DataService {
     async etls(input: Scope & { query: PageQuery }): Promise<Outcome<'data', 'data_etls'>> {
@@ -64,19 +64,22 @@ class DataService {
     private async raw(input: Call) {
         const project = await projectService(input.log).getOneOrThrow(input.project)
         const scope = identity(project)
-        const token = await machineToken({ log: input.log, project: input.project })
+        const base = endpoint('data-api')
+        const step = createHash('sha256').update(JSON.stringify([input.step, input.slot, input.route])).digest('hex')
+        const token = await binding(input.log).permit({ flow: input.flow, project: input.project, run: input.run, claim: input.claim, step, operation: 'read' })
         const route = dataRoutes[input.route]
-        const url = new URL(`/data${path(route.path, scope, input.params)}`, edge())
+        const url = new URL(path(route.path, scope, input.params), base)
         if (input.query) {
             url.searchParams.set('limit', String(input.query.limit))
             if (input.query.cursor !== null) url.searchParams.set('cursor', input.query.cursor)
         }
+        const filters = await agents(base)
         const res = await safeHttp.axios.request({
+            ...filters,
             url: url.toString(),
             method: route.method,
             headers: {
-                host: authority(),
-                authorization: `Bearer ${token}`,
+                'x-veritly-workflow': token,
                 'x-request-id': randomUUID(),
                 'x-veritly-project-id': scope,
             },
@@ -86,6 +89,11 @@ class DataService {
             responseType: 'text',
             transformResponse: [(value: unknown) => value],
             validateStatus: () => true,
+        }).catch(() => {
+            throw new Error('The native data service could not be reached.')
+        }).finally(() => {
+            filters.httpAgent.destroy()
+            filters.httpsAgent.destroy()
         })
         return { status: res.status, body: text(res.data) }
     }
@@ -131,6 +139,11 @@ function record(value: unknown): value is Record<string, unknown> {
 export const data = new DataService()
 
 type Scope = {
+    flow: string
+    run: string
+    claim: string
+    step: string
+    slot: string
     log: FastifyBaseLogger
     project: string
 }

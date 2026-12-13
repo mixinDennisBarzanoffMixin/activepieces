@@ -1,15 +1,8 @@
 import { randomUUID } from 'node:crypto'
-import { responses } from '@veritly/contracts/zod'
 import { FastifyBaseLogger } from 'fastify'
 import { databaseConnection } from '../../database/database-connection'
 import { returning as postgresReturningRows } from '../postgres'
-import {
-    destination,
-    hook,
-    registrationKey,
-    removeDestination,
-    unhook,
-} from '../veritly-office.service'
+import { unsubscribe } from '../veritly-office.service'
 
 const BATCH = 8
 const LEASE_MS = 30_000
@@ -96,64 +89,17 @@ async function drain(log: FastifyBaseLogger): Promise<void> {
 }
 
 async function clean(log: FastifyBaseLogger, row: CleanupRow) {
-    const ctx = { log, project: row.projectId }
     await renew(row)
-    const created = await destination({
-        ...ctx,
-        key: registrationKey({
-            project: row.projectId,
-            flow: row.flowId,
-            trigger: row.trigger,
-            kind: 'destination',
-        }),
-        value: responses.OfficeDestinationCreateInput.parse({
-            endpoint: row.endpoint,
-            verification: 'office_managed',
-        }),
-    })
-    if (
-        created.kind === 'error' ||
-    created.value.verification !== 'office_managed'
-    ) {
-        throw new OfficeRegistrationCleanupError()
-    }
-    const destinationId = created.value.destination.id
-    const registrationId = created.value.registrationId
-    await attach(row, destinationId, registrationId)
-    await renew(row)
-    const registered = await hook({
-        ...ctx,
-        key: registrationKey({
-            project: row.projectId,
-            flow: row.flowId,
-            trigger: row.trigger,
-            kind: 'hook',
-        }),
-        value: responses.OfficeWebhookInput.parse({
-            event: row.event,
-            fileId: row.fileId,
-            sheetId: row.sheetId,
-            destinationId,
-            generation: row.generation,
-        }),
-    })
-    if (registered.kind === 'error') throw new OfficeRegistrationCleanupError()
-    await attachHook(row, registered.value.id)
-    await renew(row)
-    const removed = await unhook({ ...ctx, webhook: registered.value.id })
-    if (removed.kind === 'error' && removed.error.code !== 'webhook_not_found') {
-        throw new OfficeRegistrationCleanupError()
-    }
-    await renew(row)
-    const dropped = await removeDestination({
-        ...ctx,
-        destination: destinationId,
-    })
-    if (
-        dropped.kind === 'error' &&
-    dropped.error.code !== 'destination_not_found'
-    ) {
-        throw new OfficeRegistrationCleanupError()
+    await unsubscribe(log, row, true)
+    if (!row.destinationId) {
+        const deleted = postgresReturningRows<{ id: string }>(await databaseConnection().query(
+            `DELETE FROM veritly_office_registration
+             WHERE id = $1 AND state = 'purging' AND "cleanupToken" = $2 AND "destinationId" IS NULL
+             RETURNING id`,
+            [row.id, row.cleanupToken],
+        ))
+        if (deleted.length !== 1) throw new OfficeRegistrationCleanupLeaseError()
+        return
     }
     const result = postgresReturningRows<{ id: string }>(
         await databaseConnection().query(
@@ -229,49 +175,6 @@ async function claim(): Promise<CleanupRow[]> {
     )
 }
 
-async function attach(
-    row: CleanupRow,
-    destinationId: string,
-    registrationId: string,
-) {
-    if (row.destinationId && row.destinationId !== destinationId)
-        throw new OfficeRegistrationCleanupError()
-    if (row.registrationId && row.registrationId !== registrationId)
-        throw new OfficeRegistrationCleanupError()
-    const result = postgresReturningRows<{ id: string }>(
-        await databaseConnection().query(
-            `UPDATE veritly_office_registration
-         SET "destinationId" = $3,
-             "registrationId" = $4,
-             updated = now()
-         WHERE id = $1
-           AND state = 'purging'
-           AND "cleanupToken" = $2
-         RETURNING id`,
-            [row.id, row.cleanupToken, destinationId, registrationId],
-        ),
-    )
-    if (result.length !== 1) throw new OfficeRegistrationCleanupLeaseError()
-}
-
-async function attachHook(row: CleanupRow, webhook: string) {
-    if (row.webhookId && row.webhookId !== webhook)
-        throw new OfficeRegistrationCleanupError()
-    const result = postgresReturningRows<{ id: string }>(
-        await databaseConnection().query(
-            `UPDATE veritly_office_registration
-         SET "webhookId" = $3,
-             updated = now()
-         WHERE id = $1
-           AND state = 'purging'
-           AND "cleanupToken" = $2
-         RETURNING id`,
-            [row.id, row.cleanupToken, webhook],
-        ),
-    )
-    if (result.length !== 1) throw new OfficeRegistrationCleanupLeaseError()
-}
-
 async function fail(row: CleanupRow) {
     const terminal = row.cleanupAttempts >= MAX_ATTEMPTS
     const result = postgresReturningRows<{ id: string }>(
@@ -298,7 +201,6 @@ async function fail(row: CleanupRow) {
     if (result.length !== 1) throw new OfficeRegistrationCleanupLeaseError()
 }
 
-class OfficeRegistrationCleanupError extends Error {}
 export class OfficeRegistrationCleanupLeaseError extends Error {}
 export class OfficeRegistrationCleanupIncompleteError extends Error {}
 

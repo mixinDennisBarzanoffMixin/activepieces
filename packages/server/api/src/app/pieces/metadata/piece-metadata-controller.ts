@@ -24,6 +24,7 @@ import { securityAccess } from '../../core/security/authorization/fastify-securi
 import { flowService } from '../../flows/flow/flow.service'
 import { sampleDataService } from '../../flows/step-run/sample-data.service'
 import { owner, testOwner } from '../../veritly/ownership'
+import { authority } from '../../veritly/authority'
 import { veritlyOptions } from '../../veritly/veritly-piece-options'
 import { userInteractionWatcher } from '../../workers/user-interaction-watcher'
 import { pieceSyncService } from '../piece-sync-service'
@@ -131,7 +132,7 @@ const basePiecesController: FastifyPluginAsyncZod = async (app) => {
         async (req) => {
             await owner(req, req.body.flowId)
             if (req.body.flowVersionId) await testOwner({ principal: req.principal, project: req.projectId, version: req.body.flowVersionId, flow: req.body.flowId, log: req.log })
-            const options = await veritlyOptions(req.log, req.body)
+            const options = await veritlyOptions(req.log, { ...req.body, projectId: req.projectId }, { raw: req.raw, person: authority.scope(req.principal).person })
             if (options) return options
             const projectId = req.projectId
             const platform = req.principal.platform

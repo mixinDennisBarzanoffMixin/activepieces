@@ -7,7 +7,7 @@ export const etls = createAction({
   description: 'List the ETLs visible to this Veritly project.',
   props: {},
   async run(context) {
-    return await data.create(context.server).etls()
+    return await data.create(context.server, context.step.name, context.run.slot).etls()
   },
 })
 
@@ -17,7 +17,7 @@ export const listDatasets = createAction({
   description: 'List the project tables visible to this Veritly project.',
   props: {},
   async run(context) {
-    return await data.create(context.server).datasets()
+    return await data.create(context.server, context.step.name, context.run.slot).datasets()
   },
 })
 
@@ -31,6 +31,6 @@ export const getJob = createAction({
   async run(context) {
     const id = context.propsValue.job_id
     if (!id) throw new Error('Job ID is required')
-    return await data.create(context.server).job(id)
+    return await data.create(context.server, context.step.name, context.run.slot).job(id)
   },
 })

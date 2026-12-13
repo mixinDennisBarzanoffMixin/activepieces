@@ -11,7 +11,7 @@ export const downloadDocument = createAction({
   async run(context) {
     const id = context.propsValue.document_id;
     if (!id) throw new Error('Document ID is required');
-    const file = await download({ server: context.server, id });
+    const file = await download({ server: context.server, id, step: context.step.name, slot: context.run.slot });
     return await context.files.write({
       fileName: file.name,
       data: Buffer.from(file.data),

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { ConsumeJobRequest, ConsumeJobResponse, EnginePrincipal, EngineResponseStatus, EngineScope, FlowRunStatus, isNil, JobData, tryCatch, WorkerJobType } from '@activepieces/shared'
+import { ConsumeJobRequest, ConsumeJobResponse, EnginePrincipal, EngineResponseStatus, FlowRunStatus, isNil, JobData, tryCatch, WorkerJobType } from '@activepieces/shared'
 import { Worker as BullMQWorker, Job, UnrecoverableError } from 'bullmq'
 import { BullMQOtel } from 'bullmq-otel'
 import { FastifyBaseLogger } from 'fastify'
@@ -17,6 +17,7 @@ import { rateLimiterInterceptor } from './interceptors/rate-limiter-interceptor'
 import { zombiePollingInterceptor } from './interceptors/zombie-polling-interceptor'
 import { InterceptorVerdict, JobInterceptor, JobOutcome } from './job-interceptor'
 import { isUserInteractionJobData } from './job-queue'
+import { scope } from './engine-scope'
 import { createQueueDispatcher, QueueDispatcher } from './queue-dispatcher'
 
 const DRAIN_DELAY_SECONDS = 15
@@ -368,14 +369,3 @@ export const jobBroker = (log: FastifyBaseLogger) => ({
         workerPromises.clear()
     },
 })
-
-function scope(input: JobData): EngineScope {
-    const data = input as unknown as Record<string, unknown>
-    if (typeof data.flowId !== 'string' || typeof data.flowVersionId !== 'string') return { kind: 'system' }
-    return {
-        kind: 'flow',
-        flowId: data.flowId,
-        flowVersionId: data.flowVersionId,
-        ...(typeof data.runId === 'string' ? { runId: data.runId } : {}),
-    }
-}

@@ -5,8 +5,10 @@ import { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
 import { StatusCodes } from 'http-status-codes'
 import { z } from 'zod'
 import { securityAccess } from '../core/security/authorization/fastify-security'
+import { execution } from './execution'
 import { data } from './veritly-data.service'
 
+const piece = '@activepieces/piece-veritly-data'
 const Page = z.object({
     cursor: z.string().min(1).optional(),
     limit: z.coerce.number().int().positive().max(100).default(100),
@@ -20,7 +22,7 @@ export const veritlyDataController: FastifyPluginAsyncZod = async (app) => {
     }), async (request, reply) => {
         return send(reply, await data.etls({
             log: request.log,
-            project: project(request),
+            ...await execution(request, 'list_etls', piece),
             query: page(request.query),
         }))
     })
@@ -31,7 +33,7 @@ export const veritlyDataController: FastifyPluginAsyncZod = async (app) => {
     }), async (request, reply) => {
         return send(reply, await data.datasets({
             log: request.log,
-            project: project(request),
+            ...await execution(request, 'list_datasets', piece),
             query: page(request.query),
         }))
     })
@@ -42,7 +44,7 @@ export const veritlyDataController: FastifyPluginAsyncZod = async (app) => {
     }), async (request, reply) => {
         return send(reply, await data.job({
             log: request.log,
-            project: project(request),
+            ...await execution(request, 'get_job', piece),
             id: Job.parse(request.params).id,
         }))
     })
@@ -59,10 +61,6 @@ function send(reply: FastifyReply, result: Result) {
 function page(input: unknown): PageQuery {
     const value = Page.parse(input)
     return { cursor: value.cursor === undefined ? null : value.cursor, limit: value.limit }
-}
-
-function project(request: FastifyRequest) {
-    return z.object({ projectId: z.string().min(1) }).parse(Reflect.get(request, 'principal')).projectId
 }
 
 type WorkerSchema = {

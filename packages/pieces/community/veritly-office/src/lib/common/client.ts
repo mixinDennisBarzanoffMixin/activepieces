@@ -19,12 +19,14 @@ export async function files(input: { server: ServerContext }) {
   });
 }
 
-export async function document(input: { server: ServerContext; id: string }) {
+export async function document(input: { server: ServerContext; id: string; step: string; slot: string }) {
   if (!input.id) throw new Error('Document ID is required');
   const file = (await files(input)).items.find((item) => item.id === input.id);
   if (!file) throw Object.assign(new Error('Document not found'), { response: { status: 404 } });
   const res = await request({
     server: input.server,
+    step: input.step,
+    slot: input.slot,
     route: 'office_worker_document',
     method: 'GET',
     path: `documents/${encodeURIComponent(input.id)}/content`,
@@ -78,6 +80,10 @@ async function request(input: Wire) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 5_000);
   const headers: Record<string, string> = { authorization: `Bearer ${input.server.token}` };
+  if (input.step && input.slot) {
+    headers['x-veritly-step'] = input.step;
+    headers['x-veritly-slot'] = input.slot;
+  }
   if (input.data !== undefined) headers['content-type'] = 'application/json';
   return await fetch(new URL(`v1/veritly/worker/office/${input.path}`, slash(input.server.apiUrl)), {
     method: input.method,
@@ -122,6 +128,8 @@ export type File = OfficeFileRow;
 export type Page = OfficeFilePage;
 
 type Wire = {
+  step?: string;
+  slot?: string;
   server: ServerContext;
   route: OfficeRouteName;
   method: string;

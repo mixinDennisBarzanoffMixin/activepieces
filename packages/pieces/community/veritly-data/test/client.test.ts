@@ -21,11 +21,13 @@ describe('Veritly Data automation client', () => {
       port: 0,
       fetch(request) {
         expect(new URL(request.url).pathname).toBe('/v1/veritly/worker/data/etls')
+        expect(request.headers.get('x-veritly-step')).toBe('step_1')
+        expect(request.headers.get('x-veritly-slot')).toBe('slot_1')
         return Response.json({ etls: [], unreadable: [], next_cursor: null })
       },
     })
     try {
-      expect(await data.create(context(server.port)).etls()).toEqual({ etls: [], unreadable: [], next_cursor: null })
+      expect(await data.create(context(server.port), 'step_1', 'slot_1').etls()).toEqual({ etls: [], unreadable: [], next_cursor: null })
     } finally { server.stop(true) }
   })
   test('decodes canonical dataset pages from the engine proxy', async () => {
@@ -38,7 +40,7 @@ describe('Veritly Data automation client', () => {
         return Response.json({ datasets: [], unreadable: [], next_cursor: null })
       },
     })
-    const value = await data.create(context(server.port)).datasets()
+    const value = await data.create(context(server.port), 'step_1', 'slot_1').datasets()
     server.stop(true)
     expect(value).toEqual({ datasets: [], unreadable: [], next_cursor: null })
   })
@@ -54,7 +56,7 @@ describe('Veritly Data automation client', () => {
           return new Response(body, { headers: { 'content-type': 'application/json' } })
         },
       })
-      await expect(data.create(context(server.port)).datasets()).rejects.toBeInstanceOf(SyntaxError)
+      await expect(data.create(context(server.port), 'step_1', 'slot_1').datasets()).rejects.toBeInstanceOf(SyntaxError)
       server.stop(true)
     }
   })
@@ -70,7 +72,7 @@ describe('Veritly Data automation client', () => {
         }, { status: 404 })
       },
     })
-    const request = data.create(context(server.port)).etls()
+    const request = data.create(context(server.port), 'step_1', 'slot_1').etls()
     await expect(request).rejects.toMatchObject({
       status: 404,
       route: {

@@ -13,7 +13,7 @@ import {
 import { EntityManager } from 'typeorm'
 import { repoFactory } from '../../core/db/repo-factory'
 import { databaseConnection } from '../../database/database-connection'
-import { flowRunRepo } from '../../flows/flow-run/flow-run-service'
+import { FlowRunEntity } from '../../flows/flow-run/flow-run-entity'
 import {
     OfficeInbox,
     OfficeInboxEntity,
@@ -23,18 +23,19 @@ import {
     OfficeRegistrationEntity,
 } from './office-inbox-entity'
 
+const flowRunRepo = repoFactory<FlowRun>(FlowRunEntity)
 const registrations = repoFactory<OfficeRegistration>(OfficeRegistrationEntity)
 const inbox = repoFactory<OfficeInbox>(OfficeInboxEntity)
 const outbox = repoFactory<OfficeOutbox>(OfficeOutboxEntity)
 const CLEANUP_GRACE_MS = 10 * 60_000
 
 export const officeInbox = {
-    async plan(input: Plan): Promise<Plan> {
+    async plan(input: Omit<Plan, 'generation'>) {
         return databaseConnection().transaction(async (manager) => {
             await assertFlow(manager, input)
             await manager.query(
                 'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
-                [`${input.project}\0${input.flow}\0${input.trigger}`],
+                [JSON.stringify([input.project, input.flow, input.trigger])],
             )
             const repo = registrations(manager)
             const current = await repo.createQueryBuilder('registration')
@@ -43,31 +44,30 @@ export const officeInbox = {
                 .andWhere('registration."flowId" = :flow', { flow: input.flow })
                 .andWhere('registration.trigger = :trigger', { trigger: input.trigger })
                 .getOne()
-            if (current) {
-                if (current.state === 'active') {
-                    exactPlan(current, input)
-                    return plan(current)
-                }
-                if (current.state === 'destination_pending' || current.state === 'hook_pending') {
-                    exactPlan(current, input)
+            if (current?.state === 'deleted') await repo.delete({ id: current.id })
+            if (current && current.state !== 'deleted') {
+                if (['active', 'destination_pending', 'hook_pending'].includes(current.state)) {
+                    exactPlan(current, { ...input, generation: current.generation })
                     return plan(current)
                 }
                 if (current.state !== 'idle' || current.endpoint !== input.endpoint) {
                     throw new OfficeInboxConflictError()
                 }
+                // Office remembers tombstones even when the same flow version is re-enabled.
+                const generation = apId()
                 const result = await repo.update({ id: current.id, state: 'idle' }, {
                     flowVersionId: input.version,
                     event: input.event,
                     fileId: input.file,
                     sheetId: input.sheet,
-                    generation: input.generation,
+                    generation,
                     webhookId: null,
                     state: 'hook_pending',
                     cleanupAt: new Date(Date.now() + CLEANUP_GRACE_MS).toISOString(),
                     cleanupAttempts: 0,
                 })
                 if (result.affected !== 1) throw new OfficeInboxConflictError()
-                return input
+                return plan({ ...current, flowVersionId: input.version, event: input.event, fileId: input.file, sheetId: input.sheet, generation })
             }
             const row = repo.create({
                 id: apId(),
@@ -79,7 +79,7 @@ export const officeInbox = {
                 event: input.event,
                 fileId: input.file,
                 sheetId: input.sheet,
-                generation: input.generation,
+                generation: apId(),
                 destinationId: null,
                 registrationId: null,
                 webhookId: null,
@@ -155,7 +155,7 @@ export const officeInbox = {
         return binding(row)
     },
 
-    async revoke(input: Resolve): Promise<Binding> {
+    async revoke(input: Resolve) {
         return databaseConnection().transaction(async (manager) => {
             const repo = registrations(manager)
             const row = await repo.findOne({ where: registration(input), lock: { mode: 'pessimistic_write' } })
@@ -165,7 +165,7 @@ export const officeInbox = {
                 cleanupAt: new Date(Date.now() + CLEANUP_GRACE_MS).toISOString(),
             })
             else if (row.state !== 'deleting' && row.state !== 'idle') throw new OfficeInboxConflictError()
-            return binding(row)
+            return row
         })
     },
 
@@ -186,7 +186,7 @@ export const officeInbox = {
 
     async accept(input: Accept): Promise<Accepted> {
         return databaseConnection().transaction(async (manager) => {
-            await assertFlow(manager, input)
+            await assertFlow(manager, input, true)
             const registration = await registrations(manager).findOne({
                 where: {
                     projectId: input.project,
@@ -329,7 +329,7 @@ function task(input: Accept, run: Pick<FlowRun, 'id'>) {
     })
 }
 
-async function assertFlow(manager: EntityManager, input: FlowScope) {
+async function assertFlow(manager: EntityManager, input: FlowScope, delivery = false) {
     const rows: Array<{ id: string }> = await manager.query(
         `SELECT fv.id
          FROM flow_version fv
@@ -338,11 +338,12 @@ async function assertFlow(manager: EntityManager, input: FlowScope) {
            AND fv."flowId" = $2
            AND f."projectId" = $3
            AND f."operationStatus" = 'NONE'
+           AND (NOT $5::boolean OR (f.status = 'ENABLED' AND f."publishedVersionId" = fv.id))
            AND fv.valid = true
            AND fv.trigger->>'name' = $4
            AND NOT jsonb_path_exists(fv.trigger, '$.** ? (@.type == "CODE")')
-         LIMIT 1`,
-        [input.version, input.flow, input.project, input.trigger],
+         LIMIT 1 FOR SHARE OF f, fv`,
+        [input.version, input.flow, input.project, input.trigger, delivery],
     )
     if (rows.length !== 1) throw new OfficeInboxBindingError()
 }
@@ -362,8 +363,10 @@ function binding(input: OfficeRegistration): Binding {
     }
 }
 
-function plan(input: OfficeRegistration): Plan {
+function plan(input: OfficeRegistration) {
     return {
+        id: input.id,
+        attached: input.destinationId && input.registrationId ? { destination: input.destinationId, registration: input.registrationId } : undefined,
         project: input.projectId,
         flow: input.flowId,
         version: input.flowVersionId,

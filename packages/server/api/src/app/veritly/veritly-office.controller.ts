@@ -1,3 +1,5 @@
+import { execution, scope as saved } from './execution'
+import { workerScope } from './workflow-request'
 import { apId, EnginePrincipal } from '@activepieces/shared'
 import type { OfficeRouteName } from '@veritly/contracts/client'
 import { officeRoutes, routeErrorSchema } from '@veritly/contracts/client'
@@ -32,7 +34,7 @@ import {
     files,
     hook,
     registrationKey,
-    unhook,
+    unsubscribe,
     verify,
 } from './veritly-office.service'
 
@@ -49,7 +51,7 @@ export const veritlyOfficeController: FastifyPluginAsyncZod = async (app) => {
     app.get('/worker/office/files', worker({
         response: officeResponse('office_worker_files', strict.OfficeFilePage),
     }), async (request, reply) => {
-        const out = await files(scope(request))
+        const out = await files(await read(request))
         if (out.kind === 'error') return reply.status(out.status).send(out.error)
         return out.value
     })
@@ -58,7 +60,7 @@ export const veritlyOfficeController: FastifyPluginAsyncZod = async (app) => {
         config: { security: securityAccess.engine() },
         schema: { params: z.object({ documentId: z.string().min(1) }) },
     }, async (request, reply) => {
-        const out = await content({ ...scope(request), file: request.params.documentId })
+        const out = await content({ ...await read(request), file: request.params.documentId })
         if (out.kind === 'error') return reply.status(out.status).send(out.error)
         if (out.disposition) void reply.header('Content-Disposition', out.disposition)
         return reply.type(out.type).status(out.status).send(out.value)
@@ -72,7 +74,8 @@ export const veritlyOfficeController: FastifyPluginAsyncZod = async (app) => {
             || request.body.endpoint !== webhook(request.body.flowId)) {
             return reply.status(StatusCodes.FORBIDDEN).send({ code: 'binding_invalid' as const })
         }
-        const ctx = scope(request)
+        const ctx = workerScope(request.log, request.principal, request.body.trigger)
+        await saved(request, request.body.trigger, request.body.event, '@activepieces/piece-veritly-office', request.body)
         const planned = await officeInbox.plan({
             project: ctx.project,
             flow: request.body.flowId,
@@ -82,7 +85,6 @@ export const veritlyOfficeController: FastifyPluginAsyncZod = async (app) => {
             event: request.body.event,
             file: request.body.fileId,
             sheet: request.body.sheetId,
-            generation: request.body.flowVersionId,
         }).catch((error: unknown) => {
             if (error instanceof OfficeInboxBindingError) return 'binding_invalid' as const
             if (error instanceof OfficeInboxConflictError) return 'binding_conflict' as const
@@ -92,26 +94,30 @@ export const veritlyOfficeController: FastifyPluginAsyncZod = async (app) => {
             const status = planned === 'binding_invalid' ? StatusCodes.FORBIDDEN : StatusCodes.CONFLICT
             return reply.status(status).send({ code: planned })
         }
-        const created = await destination({
-            ...ctx,
-            key: registrationKey({
-                project: ctx.project,
-                flow: request.body.flowId,
-                trigger: request.body.trigger,
-                kind: 'destination',
-            }),
-            value: responses.OfficeDestinationCreateInput.parse({
-                endpoint: request.body.endpoint,
-                verification: 'office_managed',
-            }),
-        })
-        if (created.kind === 'error') return reply.status(created.status).send(created.error)
-        if (created.value.verification !== 'office_managed') throw new OfficeRegistrationModeError()
-        const attached = await officeInbox.attach({
-            ...planned,
-            destination: created.value.destination.id,
-            registration: created.value.registrationId,
-        })
+        const attached = await (async () => {
+            if (planned.attached) return { ...planned, ...planned.attached }
+            const created = await destination({
+                ...ctx,
+                key: registrationKey({
+                    project: ctx.project,
+                    flow: planned.flow,
+                    trigger: planned.id,
+                    kind: 'destination',
+                }),
+                value: responses.OfficeDestinationCreateInput.parse({
+                    endpoint: planned.endpoint,
+                    verification: 'office_managed',
+                }),
+            })
+            if (created.kind === 'error') return created
+            if (created.value.verification !== 'office_managed') throw new OfficeRegistrationModeError()
+            return officeInbox.attach({
+                ...planned,
+                destination: created.value.destination.id,
+                registration: created.value.registrationId,
+            })
+        })()
+        if ('error' in attached) return reply.status(attached.status).send(attached.error)
         const registered = await hook({
             ...ctx,
             key: registrationKey({
@@ -124,8 +130,8 @@ export const veritlyOfficeController: FastifyPluginAsyncZod = async (app) => {
                 event: request.body.event,
                 fileId: request.body.fileId,
                 sheetId: request.body.sheetId,
-                destinationId: created.value.destination.id,
-                generation: request.body.flowVersionId,
+                destinationId: attached.destination,
+                generation: planned.generation,
             }),
         })
         if (registered.kind === 'error') return reply.status(registered.status).send(registered.error)
@@ -150,11 +156,12 @@ export const veritlyOfficeController: FastifyPluginAsyncZod = async (app) => {
         body: OfficeRegistration,
         response: officeResponse('office_worker_unregister', z.undefined(), StatusCodes.NO_CONTENT),
     }), async (request, reply) => {
-        const ctx = scope(request)
+        workerScope(request.log, request.principal, request.body.trigger)
         const value = internal(request.body, principal(request))
         if (!value) return reply.status(StatusCodes.FORBIDDEN).send({ code: 'binding_invalid' as const })
         try {
-            await officeInbox.revoke(value)
+            const row = await officeInbox.revoke(value)
+            await unsubscribe(request.log, row, false)
         }
         catch (error) {
             if (error instanceof OfficeInboxBindingError) {
@@ -164,10 +171,6 @@ export const veritlyOfficeController: FastifyPluginAsyncZod = async (app) => {
                 return reply.status(StatusCodes.CONFLICT).send({ code: 'binding_conflict' as const })
             }
             throw error
-        }
-        const removed = await unhook({ ...ctx, webhook: value.webhook })
-        if (removed.kind === 'error' && removed.error.code !== 'webhook_not_found') {
-            return reply.status(removed.status).send(removed.error)
         }
         try {
             await officeInbox.unbind(value)
@@ -185,7 +188,7 @@ export const veritlyOfficeController: FastifyPluginAsyncZod = async (app) => {
         body: OfficeDelivery,
         response: officeResponse('office_worker_event', OfficeAccepted, StatusCodes.ACCEPTED),
     }), async (request, reply) => {
-        const ctx = scope(request)
+        const ctx = workerScope(request.log, request.principal, request.body.trigger)
         const value = internal(request.body, principal(request))
         if (!value) return reply.status(StatusCodes.FORBIDDEN).send({ code: 'binding_invalid' as const })
         try {
@@ -358,8 +361,9 @@ function effectIssue(error: unknown) {
     return undefined
 }
 
-function scope(request: FastifyRequest) {
-    return { log: request.log, project: principal(request).projectId }
+async function read(request: FastifyRequest) {
+    const runner = await execution(request, 'download_document', '@activepieces/piece-veritly-office')
+    return { log: request.log, project: runner.project, runner }
 }
 
 function principal(request: FastifyRequest) {

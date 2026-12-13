@@ -18,11 +18,17 @@ import {
 } from '@veritly/contracts/client'
 import type { FastifyBaseLogger } from 'fastify'
 import { projectService } from '../project/project-service'
+import type { OfficeRegistration } from './office/office-inbox-entity'
 import type { Outcome } from './outcome'
 import { authority, edge } from './veritly-edge'
-import { machineToken } from './veritly-machine-auth'
+import { binding } from './binding'
+import { agents, endpoint } from './service-endpoint'
+import type { HeaderRequest } from './veritly-header'
+import { verifyWorkos } from './veritly-workos-auth'
+import { denied } from './authority'
+import type { Runner as Execution } from './workflow-request'
 
-export async function files(input: Scope): Promise<Outcome<'office', 'office_list'>> {
+export async function files(input: Scope & (Runner | Editor)): Promise<Outcome<'office', 'office_list'>> {
     const res = await send({ ...input, route: 'office_list', query: { limit: '100' } })
     if (res.status !== 200) {
         return {
@@ -38,7 +44,7 @@ export async function files(input: Scope): Promise<Outcome<'office', 'office_lis
     }
 }
 
-export async function content(input: Scope & { file: string }): Promise<ContentResult> {
+export async function content(input: Scope & Runner & { file: string }): Promise<ContentResult> {
     const res = await send({
         ...input,
         route: 'office_export',
@@ -63,7 +69,7 @@ export async function content(input: Scope & { file: string }): Promise<ContentR
 }
 
 export async function destination(
-    input: Scope & { key: string, value: OfficeDestinationCreateInput },
+    input: Scope & Runner & { key: string, value: OfficeDestinationCreateInput },
 ): Promise<Outcome<'office', 'office_destination_create'>> {
     const res = await send({
         ...input,
@@ -86,7 +92,7 @@ export async function destination(
 }
 
 export async function hook(
-    input: Scope & { key: string, value: OfficeWebhookInput },
+    input: Scope & Runner & { key: string, value: OfficeWebhookInput },
 ): Promise<Outcome<'office', 'office_hook'>> {
     const res = await send({ ...input, route: 'office_hook', body: input.value, key: input.key })
     if (res.status !== 201) {
@@ -104,7 +110,7 @@ export async function hook(
 }
 
 export async function verify(
-    input: Scope & { key: string, webhook: string, value: OfficeWebhookVerifyInput },
+    input: Scope & Runner & { key: string, webhook: string, value: OfficeWebhookVerifyInput },
 ): Promise<Outcome<'office', 'office_webhook_verify'>> {
     const res = await send({
         ...input,
@@ -127,48 +133,42 @@ export async function verify(
     }
 }
 
-export async function unhook(
-    input: Scope & { webhook: string },
-): Promise<Outcome<'office', 'office_unhook'>> {
-    const res = await send({
-        ...input,
-        route: 'office_unhook',
-        params: { id: input.webhook },
-    })
-    if (res.status !== 204) {
-        return {
-            kind: 'error',
-            status: res.status,
-            error: decodeOfficeRouteError('office_unhook', res.status, res.body),
-        }
-    }
-    return {
-        kind: 'response',
-        status: 204,
-        value: decodeRouteResponse('office', 'office_unhook', res.status, res.body),
-    }
-}
+type Subscription = Pick<OfficeRegistration, 'id' | 'projectId' | 'flowId' | 'trigger' | 'generation' | 'destinationId' | 'registrationId' | 'webhookId'>
 
-export async function removeDestination(
-    input: Scope & { destination: string },
-): Promise<Outcome<'office', 'office_destination_remove'>> {
-    const res = await send({
-        ...input,
-        route: 'office_destination_remove',
-        params: { id: input.destination },
+// Only a locked registration or a leased cleanup row supplies the target, never a worker body.
+export async function unsubscribe(log: FastifyBaseLogger, row: Subscription, purge: boolean) {
+    const project = row.projectId
+    const flow = row.flowId
+    const scope = identity(await projectService(log).getOneOrThrow(project))
+    const body = JSON.stringify({
+        tenant: scope.tenant, project: scope.id, flow,
+        destination: registrationKey({ project, flow, trigger: row.id, kind: 'destination' }),
+        hook: registrationKey({ project, flow, trigger: row.trigger, kind: 'hook' }),
+        generation: row.generation, id: row.destinationId, registration: row.registrationId,
+        webhook: row.webhookId, purge, issued: Date.now(),
     })
-    if (res.status !== 204) {
-        return {
-            kind: 'error',
-            status: res.status,
-            error: decodeOfficeRouteError('office_destination_remove', res.status, res.body),
-        }
-    }
-    return {
-        kind: 'response',
-        status: 204,
-        value: decodeRouteResponse('office', 'office_destination_remove', res.status, res.body),
-    }
+    const proof = await binding(log).removal(project, flow, body)
+    const base = endpoint('office-server')
+    const filters = await agents(base)
+    const res = await safeHttp.axios.request({
+        ...filters,
+        url: new URL('/internal/workflows/subscription', base).toString(),
+        method: 'delete',
+        headers: { 'content-type': 'application/json', 'x-veritly-removal': proof },
+        data: body,
+        timeout: 5000,
+        maxRedirects: 0,
+        maxBodyLength: 4096,
+        maxContentLength: 4096,
+        responseType: 'text',
+        validateStatus: () => true,
+    }).catch(() => {
+        throw new Error('Office cleanup is unavailable.')
+    }).finally(() => {
+        filters.httpAgent.destroy()
+        filters.httpsAgent.destroy()
+    })
+    if (res.status !== 204 || res.data !== '') throw new Error('Office cleanup was not confirmed.')
 }
 
 export function registrationKey(input: { project: string, flow: string, trigger: string, kind: 'destination' | 'hook' }) {
@@ -184,13 +184,26 @@ export function registrationKey(input: { project: string, flow: string, trigger:
 async function send(input: Call): Promise<Wire> {
     const project = await projectService(input.log).getOneOrThrow(input.project)
     const scope = identity(project)
-    const token = await machineToken({ log: input.log, project: input.project })
     const route = officeRoutes[input.route]
     const headers: Record<string, string> = {
-        host: authority(),
-        authorization: `Bearer ${token}`,
         'x-request-id': randomUUID(),
-        'x-veritly-project-id': scope,
+        'x-veritly-project-id': scope.id,
+    }
+    const base = input.runner ? endpoint('office-server') : new URL(edge())
+    if (input.runner) {
+        const { flow, run, claim, slot, step } = input.runner
+        headers['x-veritly-workflow'] = await binding(input.log).permit({
+            project: input.project, flow, run, claim,
+            operation: route.capability.capability === 'project:read' ? 'read' : 'write',
+            step: createHash('sha256').update(JSON.stringify([step, slot, input.route])).digest('hex'),
+        })
+    }
+    else {
+        if (input.route !== 'office_list' || !input.editor) return denied()
+        const auth = await verifyWorkos(input.editor, scope.id)
+        if (auth.access.tenant_id !== scope.tenant || auth.access.principal.kind !== 'user' || auth.access.principal.id !== input.editor.person) return denied()
+        headers.host = authority()
+        headers.authorization = `Bearer ${auth.token}`
     }
     if (input.body !== undefined) headers['content-type'] = 'application/json'
     if (route.idempotency === 'required_header') {
@@ -200,11 +213,14 @@ async function send(input: Call): Promise<Wire> {
     if (route.idempotency !== 'required_header' && input.key) {
         throw new Error(`Office route ${input.route} does not accept an idempotency key`)
     }
-    const url = new URL(path(route.path, input.params), edge())
+    const prefix = route.principal === 'machine' ? '/internal/workflows' : ''
+    const url = new URL(prefix + path(route.path, input.params), base)
     if (input.query) {
         Object.entries(input.query).forEach(([name, value]) => url.searchParams.set(name, value))
     }
+    const filters = input.runner ? await agents(base) : undefined
     const res = await safeHttp.axios.request({
+        ...filters,
         url: url.toString(),
         method: route.method,
         headers,
@@ -216,6 +232,11 @@ async function send(input: Call): Promise<Wire> {
         responseType: input.binary ? 'arraybuffer' : 'text',
         transformResponse: [(value: unknown) => value],
         validateStatus: () => true,
+    }).catch(() => {
+        throw new Error('The Office service could not be reached.')
+    }).finally(() => {
+        filters?.httpAgent.destroy()
+        filters?.httpsAgent.destroy()
     })
     return {
         status: res.status,
@@ -252,7 +273,7 @@ function identity(project: { externalId?: string | null, metadata?: Record<strin
     if (meta.veritly.projectId !== id || typeof meta.veritly.tenantId !== 'string' || !meta.veritly.tenantId) {
         throw new Error('Activepieces project Veritly identity is inconsistent')
     }
-    return id
+    return { id, tenant: meta.veritly.tenantId }
 }
 
 function text(value: unknown) {
@@ -288,15 +309,16 @@ type Scope = {
     project: string
 }
 
-type Call = Scope & {
+type Runner = { runner: Execution }
+type Editor = { editor: HeaderRequest & { person: string } }
+
+type Call = Scope & Partial<Runner & Editor> & {
     route:
     | 'office_list'
     | 'office_export'
     | 'office_hook'
     | 'office_webhook_verify'
-    | 'office_unhook'
     | 'office_destination_create'
-    | 'office_destination_remove'
     params?: Readonly<Record<string, string>>
     query?: Readonly<Record<string, string>>
     body?: OfficeDestinationCreateInput | OfficeWebhookInput | OfficeWebhookVerifyInput

@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { lookup } from 'node:dns/promises'
+import { agents as filters, endpoint } from './service-endpoint'
 import { safeHttp } from '@activepieces/server-utils'
 import type { ChartSpec, QuerySpec, RunDraftSemanticQuery } from '@veritly/contracts'
 import { dataRoutes, decodeDataRouteError, decodeRouteResponse } from '@veritly/contracts/client'
@@ -194,15 +194,11 @@ class Client {
         // Each concurrent visual owns a grant; one visual cannot replace another's token.
         const step = createHash('sha256').update(JSON.stringify([this.ctx.step, this.ctx.slot, input.key === undefined ? input : input.key])).digest('hex')
         const token = await binding(this.ctx.log).permit({ ...this.ctx, step, operation: capability === 'project:write' ? 'write' : 'read' })
-        const raw = process.env.DATA_SERVER_URL
-        if (!raw) throw new Failure('unavailable', 503, 'The native data service is not configured.')
-        const base = new URL(raw)
-        if (base.protocol !== 'http:' || !/^data-api\.[a-z0-9-]+\.svc\.cluster\.local$/.test(base.hostname) || base.port !== '8080' || base.pathname !== '/' || base.username || base.password || base.search || base.hash)
-            throw new Failure('unavailable', 503, 'The native data service address is invalid.')
+        const base = endpoint('data-api')
         const path = spec.path.replace('{project}', encodeURIComponent(this.ctx.mapped)).replace('{id}', encodeURIComponent(input.id)).replace('{revision}', String(input.revision))
         const url = new URL(path, base)
         if (input.route === 'data_analyses') url.searchParams.set('limit', '100')
-        const agents = safeHttp.buildAgents({ allowList: (await lookup(base.hostname, { all: true })).map((entry) => entry.address) })
+        const agents = await filters(base)
         // This fixed, Helm-owned service gets its own filtering agents, never a global private-network exception.
         const response = await safeHttp.axios.request({
             url: url.toString(), method: spec.method, data: input.body,

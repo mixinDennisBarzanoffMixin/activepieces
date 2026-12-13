@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { sign } from './office/removal'
 import { safeHttp } from '@activepieces/server-utils'
 import { FlowExpiries, WorkflowActivityCommand, WorkflowAgentCommand, WorkflowOperation, WorkflowDoc, WorkflowQuery, WorkflowSheet } from '@veritly/contracts'
 import { decodeRouteResponse, routes } from '@veritly/contracts/client'
@@ -91,6 +92,11 @@ export const binding = (log: FastifyBaseLogger) => ({
             await repo().save({ flowId: flow, person, credential: await encryptUtils.encryptString(value.credential) })
         } })
     },
+    async removal(project: string, flow: string, body: string) {
+        await flowRepo().findOneByOrFail({ id: flow, projectId: project })
+        const row = await repo().findOneByOrFail({ flowId: flow })
+        return sign(await encryptUtils.decryptString(row.credential), body)
+    },
     async permit(input: Grant) {
         return (await binding(log).grant(input)).token
     },
@@ -121,6 +127,9 @@ export const binding = (log: FastifyBaseLogger) => ({
         const values = headers(request, 'authorization')
         if (values.length !== 1 || !values[0]!.startsWith('Bearer ')) return denied()
         const mapped = schema.parse((await projectRepo().findOneByOrFail({ id: project })).metadata).veritly.projectId
+        // Office verifies removal against the current binding before consent is retired.
+        const { officeRegistrationCleanup } = await import('./office/office-registration-cleanup')
+        await officeRegistrationCleanup.removeFlow({ log, project, flow })
         await call('workflow_revoke', mapped, values[0]!.slice(7), undefined, flow)
     },
 })
