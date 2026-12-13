@@ -160,7 +160,7 @@ async function call(route: 'flow_notification' | 'flow_expiries' | 'workflow_bin
 }
 
 export class DocError extends Error {
-    constructor(readonly status: number, message: string) {
+    constructor(readonly status: 409 | 422, message: string) {
         super(message)
     }
 }

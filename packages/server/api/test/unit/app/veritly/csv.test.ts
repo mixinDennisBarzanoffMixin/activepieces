@@ -1,6 +1,14 @@
 import { expect, it } from 'vitest'
 import { csv } from '../../../../src/app/veritly/csv'
 
+it('the scoped S3 import contract accepts bytes and rejects bearer URLs', () => {
+    expect(csv.file.parse({ data: 'YSxiCg==', filename: 'sales.csv', mode: 'replace' })).not.toHaveProperty('url')
+    const url = 'https://example.invalid/sales.csv?X-Amz-Signature=SYNTHETIC_BEARER_DO_NOT_RETAIN'
+    expect(csv.schema.safeParse({ url, mode: 'replace' }).success).toBe(false)
+    expect(csv.file.safeParse({ url, mode: 'replace' }).success).toBe(false)
+    expect(csv.file.safeParse({ url, data: 'YSxiCg==', mode: 'replace' }).success).toBe(false)
+})
+
 it('owns a stable collision-safe identity per project, flow and step, independent of runs and filenames', () => {
     const scope = { project: 'project', flow: 'flow', step: 'step_1' }
     const id = csv.identity(scope)

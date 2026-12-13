@@ -1,4 +1,5 @@
 import { PieceAuth, Property } from '@activepieces/pieces-framework';
+import { tryCatch } from '@activepieces/shared';
 import { createS3 } from './common';
 
 const description = `
@@ -8,9 +9,9 @@ Connect your Amazon S3 account to read, write, and manage files in your buckets.
 1. Open the [AWS IAM Console](https://console.aws.amazon.com/iam/) and go to **Users**.
 2. Select your user (or create a new one), then go to **Security credentials**.
 3. Click **Create access key** — copy both the Access Key ID and Secret Access Key.
-4. Make sure the IAM user has the **AmazonS3FullAccess** policy (or a scoped S3 policy for your bucket).
+4. Grant only the bucket permissions your flow needs. CSV imports need **s3:ListBucket** for connection validation and **s3:GetObject** for the selected file.
 
-Using a non-AWS S3-compatible service (MinIO, DigitalOcean Spaces, Backblaze B2, etc.)? Set the **Endpoint** field to your service URL.
+An S3-compatible service requires the platform filtering proxy and an approved destination. Set **Endpoint** only for that service.
 `;
 
 export const amazonS3Auth = PieceAuth.CustomAuth({
@@ -166,21 +167,13 @@ export const amazonS3Auth = PieceAuth.CustomAuth({
     }),
   },
   validate: async ({ auth }) => {
-    const s3 = createS3(auth);
-    try {
-      await s3.listObjectsV2({
-        Bucket: auth.bucket,
-        MaxKeys: 1,
-      });
-      return {
-        valid: true,
-      };
-    } catch (e) {
-      return {
-        valid: false,
-        error: (e as Error)?.message,
-      };
-    }
+    const result = await tryCatch(async () => {
+      const s3 = createS3(auth);
+      await s3.listObjectsV2({ Bucket: auth.bucket, MaxKeys: 1 }, { abortSignal: AbortSignal.timeout(5000) })
+        .finally(() => s3.destroy());
+    });
+    if (result.error) return { valid: false, error: 'Could not validate S3. Check bucket access, region and the platform destination policy.' };
+    return { valid: true };
   },
   required: true,
 });

@@ -12,6 +12,7 @@ import { projectRepo } from '../project/project-repo'
 import { binding } from './binding'
 import { csv } from './csv'
 import { mail } from './mail'
+import { rest } from './rest'
 
 const resource = z.object({ kind: z.enum(['dataset', 'model']), id: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/), revision: z.number().int().positive() }).strict()
 const page = z.object({ surface: z.enum(['report', 'dashboard']), id: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/), revision: z.number().int().positive(), page: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/).optional(), format: z.enum(['pdf', 'png']) }).strict()
@@ -34,7 +35,15 @@ class Client {
         })
     }
 
+    async json(input: z.infer<typeof rest.schema>) {
+        return this.ingest(input, await rest.download(input))
+    }
+
     async csv(input: z.infer<typeof csv.schema>) {
+        return this.ingest(input, input.data === undefined ? await csv.download(input.url!) : Buffer.from(input.data, 'base64'))
+    }
+
+    private async ingest(input: { id?: string, name?: string, url?: string, filename?: string, mode: 'append' | 'replace', revision?: number }, bytes: Buffer) {
         const run = await flowRunRepo().findOneByOrFail({ id: this.ctx.run, flowId: this.ctx.flow, projectId: this.ctx.project })
         const root = run.attempt === 1 ? run.id : run.attemptRoot
         if (!root) throw new Failure('denied', 403, 'The CSV import has no root run.')
@@ -42,7 +51,6 @@ class Client {
         // An explicit target must already exist; a typo must never create a new destination.
         const target = input.id === undefined ? undefined : await this.call({ route: 'data_dataset', id })
         const name = input.name === undefined && target ? target.spec.name : csv.name(input)
-        const bytes = input.data === undefined ? await csv.download(input.url!) : Buffer.from(input.data, 'base64')
         if (!bytes.length || bytes.length > 8 * 1024 * 1024) throw new Failure('limit', 422, 'The CSV must contain between 1 byte and 8 MiB.')
         const reserved = await this.call({ route: 'data_reserve_asset', id: '', key: 'csv-reserve', run: root, body: {
             name: `${name}.csv`, format: { kind: 'csv' }, size: bytes.length, checksum: createHash('sha256').update(bytes).digest('hex'),
@@ -242,6 +250,7 @@ async function create(ctx: Scope) {
 }
 
 function failure(error: unknown) {
+    if (error instanceof rest.Error) return { status: 422, code: 'rest_json', message: error.message }
     if (error instanceof csv.Error) return { status: 422, code: error.code, message: error.message }
     if (error instanceof mail.Error) return { status: 503, code: error.code, message: error.message }
     if (error instanceof ExportError) return { status: 422, code: error.code, message: error.message.slice(0, 512) }
@@ -250,7 +259,7 @@ function failure(error: unknown) {
     return { status: 503, code: 'unavailable', message: 'The native action could not complete. Check the saved resource, source query and report renderer.' }
 }
 
-export const native = { create, failure, resource, page, csv: csv.schema, email: mail.schema }
+export const native = { create, failure, resource, page, csv: csv.schema, file: csv.file, json: rest.schema, email: mail.schema }
 
 type Route = 'data_reserve_asset' | 'data_finalize_asset' | 'data_import_csv' | 'data_dataset' | 'data_dataset_revision' | 'data_source_summary' | 'data_published_semantic_model' | 'data_run_semantic_query' | 'data_run_draft_semantic_query' | 'data_report' | 'data_dashboard' | 'data_chart' | 'data_analyses' | 'data_run_analysis' | 'data_job'
 type Scope = { log: FastifyBaseLogger, flow: string, project: string, run: string, step: string, slot: string, claim: string }

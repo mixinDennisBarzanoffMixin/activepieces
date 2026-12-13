@@ -14,6 +14,7 @@ import { deleteFile } from './lib/actions/delete-file';
 import { listFiles } from './lib/actions/list-files';
 import { decryptPgpFile } from './lib/actions/decrypt-pgp-file';
 import { amazonS3Auth } from './lib/auth';
+import { csv } from './lib/actions/import-csv';
 
 export const amazonS3 = createPiece({
   displayName: 'Amazon S3',
@@ -24,6 +25,6 @@ export const amazonS3 = createPiece({
   authors: ["Willianwg", "kishanprmr", "MoShizzle", "AbdulTheActivePiecer", "khaledmashaly", "abuaboud", "Kevinyu-alan", "hugh-codes"],
   categories: [PieceCategory.DEVELOPER_TOOLS],
   auth: amazonS3Auth,
-  actions: [amazons3UploadFile, readFile, generateSignedUrl, generateSignedUploadUrl, moveFile, deleteFile, listFiles, decryptPgpFile],
+  actions: [csv, amazons3UploadFile, readFile, generateSignedUrl, generateSignedUploadUrl, moveFile, deleteFile, listFiles, decryptPgpFile],
   triggers: [newFile],
 });

@@ -1,7 +1,8 @@
 import { Property, createAction } from '@activepieces/pieces-framework';
-import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { PutObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { amazonS3Auth } from '../auth';
+import { createS3 } from '../common';
 
 export const generateSignedUploadUrl = createAction({
   auth: amazonS3Auth,
@@ -24,18 +25,10 @@ export const generateSignedUploadUrl = createAction({
     }),
   },
   async run(context) {
-    const { bucket, region, accessKeyId, secretAccessKey, endpoint } =
-      context.auth.props;
+    const { bucket } = context.auth.props;
     const { key, expiresIn } = context.propsValue;
 
-    const client = new S3Client({
-      region,
-      credentials: {
-        accessKeyId,
-        secretAccessKey,
-      },
-      ...(endpoint ? { endpoint, forcePathStyle: true } : {}),
-    });
+    const client = createS3(context.auth.props);
 
     const command = new PutObjectCommand({
       Bucket: bucket,
@@ -43,8 +36,8 @@ export const generateSignedUploadUrl = createAction({
     });
 
     const signedUrl = await getSignedUrl(client, command, {
-      expiresIn: (expiresIn ?? 10) * 60,
-    });
+      expiresIn: expiresIn * 60,
+    }).finally(() => client.destroy());
 
     return {
       url: signedUrl,

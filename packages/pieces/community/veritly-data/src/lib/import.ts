@@ -8,7 +8,7 @@ export const csv = createAction({
     displayName: 'Import CSV into a table',
     description: 'Import a direct CSV link or a file from an earlier step. The first run creates a table. Later runs update the same table. Original files are stored; cleaning and queries run in memory.',
     props: {
-        url: Property.ShortText({ displayName: 'Direct CSV URL', description: 'A public HTTP(S) link to a CSV file, up to 8 MiB. Supply either this link or a file from an earlier step.', required: false }),
+        url: Property.ShortText({ displayName: 'Direct CSV URL', description: 'A public HTTPS link without credentials to a CSV file, up to 8 MiB. Supply either this link or a file from an earlier step.', required: false }),
         name: Property.ShortText({ displayName: 'Table name (optional)', description: 'Leave empty to use the CSV filename from the link or earlier step. An existing target keeps its name.', required: false }),
         mode: Property.StaticDropdown({ displayName: 'Rows', required: true, defaultValue: 'replace', options: { options: [
             { label: 'Replace', value: 'replace' }, { label: 'Append (matching headers)', value: 'append' },

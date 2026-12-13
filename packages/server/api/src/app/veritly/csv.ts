@@ -3,6 +3,7 @@ import { lookup } from 'node:dns/promises'
 import { safeHttp } from '@activepieces/server-utils'
 import type { SignedUpload } from '@veritly/contracts'
 import { z } from 'zod'
+import { link } from './link'
 
 const schema = z.object({
     id: z.string().regex(/^dataset_[A-Za-z0-9_-]{1,80}$/).optional(),
@@ -10,7 +11,7 @@ const schema = z.object({
     filename: z.string().max(1024).optional(),
     mode: z.enum(['append', 'replace']),
     revision: z.number().int().positive().optional(),
-    url: z.string().url().max(8192).optional(),
+    url: link.optional(),
     data: z.string().min(4).max(12 * 1024 * 1024).regex(/^[A-Za-z0-9+/]*={0,2}$/).optional(),
 }).strict().refine((value) => (value.url === undefined) !== (value.data === undefined), 'Choose one CSV file or URL.')
 
@@ -31,8 +32,7 @@ function name(input: z.infer<typeof schema>) {
 }
 
 async function download(raw: string) {
-    const url = new URL(raw)
-    if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) throw new CsvError('csv_url', 'Use an HTTP(S) CSV link without embedded credentials.')
+    const url = new URL(link.parse(raw))
     return safeHttp.axios.get<ArrayBuffer>(url.toString(), {
         timeout: 5000, maxRedirects: 0, maxContentLength: 8 * 1024 * 1024, responseType: 'arraybuffer',
     }).then((response) => Buffer.from(response.data)).catch(() => {
@@ -71,4 +71,4 @@ class CsvError extends Error {
     }
 }
 
-export const csv = { schema, identity, name, download, upload, Error: CsvError }
+export const csv = { schema, file: schema.refine((value) => value.url === undefined && value.data !== undefined, 'S3 imports require file bytes.'), identity, name, download, upload, Error: CsvError }

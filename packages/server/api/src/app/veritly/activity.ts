@@ -19,20 +19,34 @@ const body = z.object({
 const agent = body.extend({ command: strict.WorkflowAgentCommand })
 const sheet = body.omit({ command: true }).extend({ agent: z.string().min(1), target: strict.WorkflowSheet })
 const doc = body.omit({ command: true }).extend({ query: z.string().uuid(), target: strict.WorkflowDoc })
+const refusal = z.object({ code: z.enum(['conflict', 'invalid']), message: z.string() })
 const data = '@activepieces/piece-veritly-data'
 const refresh = body.omit({ command: true }).extend({ resource: native.resource })
 const snapshot = body.omit({ command: true }).extend({ report: native.page })
 const csv = body.omit({ command: true }).extend({ csv: native.csv })
+const json = body.omit({ command: true }).extend({ json: native.json })
 const email = body.omit({ command: true }).extend({ email: native.email })
 const threshold = z.object({ step: z.string().min(1).max(128), testing: z.boolean(), query: strict.WorkflowQuery, above: z.boolean(), value: z.number().finite() }).strict()
 
 export const activities: FastifyPluginAsyncZod = async (app) => {
-    app.post('/worker/csv-imports', {
+    for (const entry of [
+        { path: '/worker/csv-imports', piece: data, schema: csv },
+        { path: '/worker/s3-csv-imports', piece: '@activepieces/piece-amazon-s3', schema: csv.extend({ csv: native.file }) },
+    ]) app.post(entry.path, {
         bodyLimit: 12 * 1024 * 1024,
-        config: { security: securityAccess.engine() }, schema: { body: csv },
+        config: { security: securityAccess.engine() }, schema: { body: entry.schema },
     }, async (request, reply) => {
-        const ctx = await scope(request, request.body.step, 'import_csv', data)
+        const ctx = await scope(request, request.body.step, 'import_csv', entry.piece)
         return native.create({ ...ctx, ...request.body, log: request.log }).then((client) => client.csv(request.body.csv)).catch((error: unknown) => {
+            const failure = native.failure(error)
+            return reply.status(failure.status).send({ code: failure.code, message: failure.message })
+        })
+    })
+    app.post('/worker/json-imports', {
+        config: { security: securityAccess.engine() }, schema: { body: json },
+    }, async (request, reply) => {
+        const ctx = await scope(request, request.body.step, 'import_json', data)
+        return native.create({ ...ctx, ...request.body, log: request.log }).then((client) => client.json(request.body.json)).catch((error: unknown) => {
             const failure = native.failure(error)
             return reply.status(failure.status).send({ code: failure.code, message: failure.message })
         })
@@ -91,7 +105,7 @@ export const activities: FastifyPluginAsyncZod = async (app) => {
     })
     app.post('/worker/docs', {
         config: { security: securityAccess.engine() },
-        schema: { body: doc, response: { 200: strict.WorkflowDocReceipt } },
+        schema: { body: doc, response: { 200: strict.WorkflowDocReceipt, 409: refusal, 422: refusal } },
     }, async (request, reply) => {
         const ctx = await scope(request, request.body.step, 'write_query_doc', '@activepieces/piece-veritly-office')
         return binding(request.log).doc({ ...ctx, ...request.body }).catch((error: unknown) => {
