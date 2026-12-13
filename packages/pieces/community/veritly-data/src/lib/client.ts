@@ -3,7 +3,7 @@ import type { DataRouteName, RouteErrorFor } from '@veritly/contracts/client'
 import { decodeDataRouteError, decodeRouteResponse } from '@veritly/contracts/client'
 
 class DataClient {
-  constructor(private readonly server: ServerContext) {}
+  constructor(private readonly server: ServerContext, private readonly step: string, private readonly slot: string) {}
 
   async etls() {
     return await this.request({
@@ -33,7 +33,7 @@ class DataClient {
     const res = await fetch(url(this.server.apiUrl, input.path), {
       method: 'GET',
       redirect: 'error',
-      headers: { authorization: `Bearer ${this.server.token}` },
+      headers: { 'x-veritly-step': this.step, 'x-veritly-slot': this.slot, authorization: `Bearer ${this.server.token}` },
       signal: ctrl.signal,
     }).finally(() => clearTimeout(timer))
     const body = await res.text()
@@ -54,7 +54,7 @@ function url(base: string, path: string) {
   return new URL(`v1/veritly/worker/data/${path}`, root)
 }
 
-export const data = { create: (server: ServerContext) => new DataClient(server) }
+export const data = { create: (server: ServerContext, step: string, slot: string) => new DataClient(server, step, slot) }
 
 export class DataClientError<Name extends DataRouteName = DataRouteName> extends Error {
   readonly response: { status: number }

@@ -20,9 +20,14 @@ import type { FastifyBaseLogger } from 'fastify'
 import { projectService } from '../project/project-service'
 import type { Outcome } from './outcome'
 import { authority, edge } from './veritly-edge'
+import { binding } from './binding'
+import { agents, endpoint } from './service-endpoint'
+import type { HeaderRequest } from './veritly-header'
+import { verifyWorkos } from './veritly-workos-auth'
+import { denied } from './authority'
 import { machineToken } from './veritly-machine-auth'
 
-export async function files(input: Scope): Promise<Outcome<'office', 'office_list'>> {
+export async function files(input: Scope & (Runner | Editor)): Promise<Outcome<'office', 'office_list'>> {
     const res = await send({ ...input, route: 'office_list', query: { limit: '100' } })
     if (res.status !== 200) {
         return {
@@ -38,7 +43,7 @@ export async function files(input: Scope): Promise<Outcome<'office', 'office_lis
     }
 }
 
-export async function content(input: Scope & { file: string }): Promise<ContentResult> {
+export async function content(input: Scope & Runner & { file: string }): Promise<ContentResult> {
     const res = await send({
         ...input,
         route: 'office_export',
@@ -184,13 +189,30 @@ export function registrationKey(input: { project: string, flow: string, trigger:
 async function send(input: Call): Promise<Wire> {
     const project = await projectService(input.log).getOneOrThrow(input.project)
     const scope = identity(project)
-    const token = await machineToken({ log: input.log, project: input.project })
     const route = officeRoutes[input.route]
     const headers: Record<string, string> = {
-        host: authority(),
-        authorization: `Bearer ${token}`,
         'x-request-id': randomUUID(),
         'x-veritly-project-id': scope,
+    }
+    const read = input.route === 'office_list' || input.route === 'office_export'
+    const base = read && input.runner ? endpoint('office-server') : new URL(edge())
+    if (read && input.runner) {
+        const { flow, run, claim, slot, step } = input.runner
+        headers['x-veritly-workflow'] = await binding(input.log).permit({
+            project: input.project, flow, run, claim, operation: 'read',
+            step: createHash('sha256').update(JSON.stringify([step, slot, input.route])).digest('hex'),
+        })
+    }
+    else if (read) {
+        if (input.route !== 'office_list' || !input.editor) return denied()
+        const auth = await verifyWorkos(input.editor, scope)
+        if (auth.access.principal.kind !== 'user' || auth.access.principal.id !== input.editor.person) return denied()
+        headers.host = authority()
+        headers.authorization = `Bearer ${auth.token}`
+    }
+    else {
+        headers.host = authority()
+        headers.authorization = `Bearer ${await machineToken({ log: input.log, project: input.project })}`
     }
     if (input.body !== undefined) headers['content-type'] = 'application/json'
     if (route.idempotency === 'required_header') {
@@ -200,11 +222,13 @@ async function send(input: Call): Promise<Wire> {
     if (route.idempotency !== 'required_header' && input.key) {
         throw new Error(`Office route ${input.route} does not accept an idempotency key`)
     }
-    const url = new URL(path(route.path, input.params), edge())
+    const url = new URL(path(route.path, input.params), base)
     if (input.query) {
         Object.entries(input.query).forEach(([name, value]) => url.searchParams.set(name, value))
     }
+    const filters = read && input.runner ? await agents(base) : undefined
     const res = await safeHttp.axios.request({
+        ...filters,
         url: url.toString(),
         method: route.method,
         headers,
@@ -216,6 +240,11 @@ async function send(input: Call): Promise<Wire> {
         responseType: input.binary ? 'arraybuffer' : 'text',
         transformResponse: [(value: unknown) => value],
         validateStatus: () => true,
+    }).catch(() => {
+        throw new Error('The Office service could not be reached.')
+    }).finally(() => {
+        filters?.httpAgent.destroy()
+        filters?.httpsAgent.destroy()
     })
     return {
         status: res.status,
@@ -288,7 +317,10 @@ type Scope = {
     project: string
 }
 
-type Call = Scope & {
+type Runner = { runner: { flow: string, run: string, step: string, slot: string, claim: string } }
+type Editor = { editor: HeaderRequest & { person: string } }
+
+type Call = Scope & Partial<Runner & Editor> & {
     route:
     | 'office_list'
     | 'office_export'

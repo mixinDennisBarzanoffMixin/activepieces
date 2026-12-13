@@ -1,3 +1,4 @@
+import { execution } from './execution'
 import { apId, EnginePrincipal } from '@activepieces/shared'
 import type { OfficeRouteName } from '@veritly/contracts/client'
 import { officeRoutes, routeErrorSchema } from '@veritly/contracts/client'
@@ -49,7 +50,7 @@ export const veritlyOfficeController: FastifyPluginAsyncZod = async (app) => {
     app.get('/worker/office/files', worker({
         response: officeResponse('office_worker_files', strict.OfficeFilePage),
     }), async (request, reply) => {
-        const out = await files(scope(request))
+        const out = await files(await read(request))
         if (out.kind === 'error') return reply.status(out.status).send(out.error)
         return out.value
     })
@@ -58,7 +59,7 @@ export const veritlyOfficeController: FastifyPluginAsyncZod = async (app) => {
         config: { security: securityAccess.engine() },
         schema: { params: z.object({ documentId: z.string().min(1) }) },
     }, async (request, reply) => {
-        const out = await content({ ...scope(request), file: request.params.documentId })
+        const out = await content({ ...await read(request), file: request.params.documentId })
         if (out.kind === 'error') return reply.status(out.status).send(out.error)
         if (out.disposition) void reply.header('Content-Disposition', out.disposition)
         return reply.type(out.type).status(out.status).send(out.value)
@@ -356,6 +357,11 @@ function effectIssue(error: unknown) {
         || error instanceof OfficeEffectPolicyError
     ) return { code: 'effect_conflict' as const, status: StatusCodes.CONFLICT }
     return undefined
+}
+
+async function read(request: FastifyRequest) {
+    const runner = await execution(request, 'download_document', '@activepieces/piece-veritly-office')
+    return { ...scope(request), runner }
 }
 
 function scope(request: FastifyRequest) {

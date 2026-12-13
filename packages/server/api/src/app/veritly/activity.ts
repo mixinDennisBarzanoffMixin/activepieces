@@ -1,14 +1,9 @@
-import { createHash } from 'node:crypto'
-import { EnginePrincipal, FlowActionType, flowStructureUtil, FlowTriggerType } from '@activepieces/shared'
 import { strict } from '@veritly/contracts/zod'
-import { FastifyRequest } from 'fastify'
 import { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
 import { z } from 'zod'
 import { securityAccess } from '../core/security/authorization/fastify-security'
-import { flowService } from '../flows/flow/flow.service'
-import { flowVersionService } from '../flows/flow-version/flow-version.service'
-import { denied } from './authority'
 import { binding, DocError } from './binding'
+import { scope } from './execution'
 import { native } from './native'
 
 const body = z.object({
@@ -115,21 +110,4 @@ export const activities: FastifyPluginAsyncZod = async (app) => {
             return reply.status(error.status).send({ code: error.status === 409 ? 'conflict' : 'invalid', message: error.message })
         })
     })
-}
-
-async function scope(request: FastifyRequest, name: string, action: string, piece: string, trigger = false) {
-    const principal = Reflect.get(request, 'principal') as EnginePrincipal
-    if (principal.scope.kind !== 'flow') return denied()
-    const flow = await flowService(request.log).getOneOrThrow({ id: principal.scope.flowId, projectId: principal.projectId })
-    const version = await flowVersionService(request.log).getOneOrThrow(principal.scope.flowVersionId)
-    if (version.flowId !== flow.id) return denied()
-    const step = flowStructureUtil.getStep(name, version.trigger)
-    const valid = step?.type === FlowActionType.PIECE
-        ? !trigger && step.settings.pieceName === piece && step.settings.actionName === action
-        : step?.type === FlowTriggerType.PIECE && trigger && step.settings.pieceName === piece && step.settings.triggerName === action
-    if (!valid) return denied()
-    return {
-        flow: flow.id, project: principal.projectId, version: version.id, claim: principal.claim,
-        run: principal.scope.runId === undefined ? createHash('sha256').update(principal.id).digest('hex') : principal.scope.runId,
-    }
 }
