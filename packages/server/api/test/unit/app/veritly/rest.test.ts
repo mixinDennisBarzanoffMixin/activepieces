@@ -39,6 +39,11 @@ it('allows automatic identity and name while rejecting invalid explicit targets'
     expect(rest.schema.safeParse({ ...base, name: '   ' }).success).toBe(false)
 })
 
+it('accepts underscore-prefixed paging parameters used by public JSON APIs', () => {
+    expect(rest.schema.safeParse({ ...base, page: { param: '_page', start: 1, step: 1, pages: 3 } }).success).toBe(true)
+    expect(rest.schema.safeParse({ ...base, page: { param: 'page&token', start: 1, step: 1, pages: 3 } }).success).toBe(false)
+})
+
 it('rejects ambiguous columns, empty headers and oversized record lists', () => {
     expect(() => rest.csv([{ a: { b: 1 }, 'a.b': 2 }])).toThrow('overlap')
     expect(() => rest.csv([{}])).toThrow('nonempty')

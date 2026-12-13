@@ -12,7 +12,7 @@ const schema = z.object({
     url: link,
     path: z.string().max(200).regex(/^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$|^$/),
     page: z.object({
-        param: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,40}$/),
+        param: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,40}$/),
         start: z.number().int().min(0).max(1000000),
         step: z.number().int().min(1).max(100000),
         pages: z.number().int().min(1).max(limit.pages),

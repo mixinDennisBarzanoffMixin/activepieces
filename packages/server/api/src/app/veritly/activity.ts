@@ -43,8 +43,10 @@ export const activities: FastifyPluginAsyncZod = async (app) => {
         })
     })
     app.post('/worker/json-imports', {
+        attachValidation: true,
         config: { security: securityAccess.engine() }, schema: { body: json },
     }, async (request, reply) => {
+        if (request.validationError) return reply.status(422).send({ code: 'invalid_input', message: 'Use a public HTTPS link without credentials. Check the table ID, list path and page parameter. Request up to 10 pages.' })
         const ctx = await scope(request, request.body.step, 'import_json', data)
         return native.create({ ...ctx, ...request.body, log: request.log }).then((client) => client.json(request.body.json)).catch((error: unknown) => {
             const failure = native.failure(error)
