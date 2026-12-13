@@ -15,7 +15,20 @@ export function edge() {
 }
 
 export function webhook(flow: string) {
-    return new URL(`/activepieces/api/v1/webhooks/${encodeURIComponent(flow)}`, edge()).toString()
+    const origin = edge()
+    const base = origin.startsWith('http:') ? `https://${authority()}` : origin
+    return new URL(`/activepieces/api/v1/webhooks/${encodeURIComponent(flow)}`, base).toString()
+}
+
+// Local workers construct their callback from the internal frontend address.
+// Only translate that exact flow URL before applying the HTTPS wire contract.
+export function registration(value: unknown) {
+    if (!value || typeof value !== 'object' || !('flowId' in value) || !('endpoint' in value)
+        || typeof value.flowId !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(value.flowId)) return value
+    const front = process.env.AP_FRONTEND_URL
+    if (!front || !/^http:\/\/veritly-edge\.[a-z0-9-]+\.svc\.cluster\.local:8080\/activepieces$/.test(front)
+        || value.endpoint !== `${front}/api/v1/webhooks/${value.flowId}` || !edge().startsWith('http:')) return value
+    return { ...value, endpoint: webhook(value.flowId) }
 }
 
 // The gateway authenticates the configured public authority even when the TCP hop stays inside the cluster.

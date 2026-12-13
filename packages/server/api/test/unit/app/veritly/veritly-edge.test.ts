@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { authority, edge, webhook } from '../../../../src/app/veritly/veritly-edge';
+import { authority, edge, registration, webhook } from '../../../../src/app/veritly/veritly-edge';
 
 const saved = process.env.AP_WEBHOOK_URL;
 const publicurl = process.env.PUBLIC_BASE_URL;
@@ -48,4 +48,25 @@ describe('edge', () => {
     process.env.AP_WEBHOOK_URL = url;
     expect(() => edge()).toThrow('canonical Edge');
   });
+});
+
+it('accepts only the exact internal worker callback for the registered flow', () => {
+  const prior = process.env.AP_FRONTEND_URL;
+  const front = 'http://veritly-edge.veritly.svc.cluster.local:8080/activepieces';
+  process.env.AP_FRONTEND_URL = front;
+  process.env.AP_WEBHOOK_URL = 'http://veritly-gateway.veritly.svc.cluster.local:8080/activepieces';
+  process.env.PUBLIC_BASE_URL = 'https://dev.example.test';
+  try {
+    const input = { flowId: 'flow_1', endpoint: front + '/api/v1/webhooks/flow_1' };
+    expect(registration(input)).toEqual({ ...input, endpoint: 'https://dev.example.test/activepieces/api/v1/webhooks/flow_1' });
+    for (const endpoint of [input.endpoint + '/test', input.endpoint + '?x', input.endpoint + '2', input.endpoint.replace('edge', 'other')]) {
+      const wrong = { ...input, endpoint };
+      expect(registration(wrong)).toBe(wrong);
+    }
+    process.env.AP_WEBHOOK_URL = 'https://app.example.test/activepieces';
+    expect(registration(input)).toBe(input);
+  } finally {
+    if (prior === undefined) delete process.env.AP_FRONTEND_URL;
+    if (prior !== undefined) process.env.AP_FRONTEND_URL = prior;
+  }
 });

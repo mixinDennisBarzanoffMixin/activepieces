@@ -27,7 +27,7 @@ import {
     requestHash,
 } from './office/office-inbox-service'
 import { officeOutbox } from './office/office-outbox'
-import { webhook } from './veritly-edge'
+import { registration, webhook } from './veritly-edge'
 import {
     content,
     destination,
@@ -39,7 +39,7 @@ import {
 } from './veritly-office.service'
 
 const OfficeRegistration = strict.OfficeWorkerRegistration
-const RegisterOfficeWebhook = strict.OfficeWorkerRegister
+const RegisterOfficeWebhook = z.preprocess(registration, strict.OfficeWorkerRegister)
 const OfficeDelivery = strict.OfficeWorkerDelivery
 const OfficeAccepted = strict.OfficeWorkerAccepted
 const EffectAttempt = strict.OfficeWorkerEffectAttempt
