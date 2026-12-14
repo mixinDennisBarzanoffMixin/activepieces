@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { lookup } from 'node:dns/promises'
 import { safeHttp } from '@activepieces/server-utils'
 import type { SignedUpload } from '@veritly/contracts'
+import { isAxiosError } from 'axios'
 import { z } from 'zod'
 import { link } from './link'
 
@@ -41,6 +42,8 @@ async function download(raw: string) {
 }
 
 async function upload(signed: SignedUpload, bytes: Buffer) {
+    const condition = signed.headers.if_none_match
+    if (condition !== null && condition !== 'absent') throw new CsvError('csv_upload', 'The CSV upload precondition is invalid.')
     const url = new URL(signed.url)
     const raw = process.env.AP_S3_ENDPOINT
     if (!raw) throw new CsvError('csv_upload', 'The original-file storage endpoint is not configured.')
@@ -54,11 +57,12 @@ async function upload(signed: SignedUpload, bytes: Buffer) {
     await safeHttp.axios.put(new URL(url.pathname + url.search, endpoint).toString(), bytes, {
         ...agents, timeout: 5000, maxRedirects: 0, maxBodyLength: 8 * 1024 * 1024,
         headers: { host: url.host, 'content-length': String(signed.headers.content_length), 'x-amz-checksum-sha256': signed.headers.x_amz_checksum_sha256,
-            'x-amz-meta-sha256': signed.headers.x_amz_meta_sha256, 'if-none-match': '*' },
+            'x-amz-meta-sha256': signed.headers.x_amz_meta_sha256, ...(condition === 'absent' ? { 'if-none-match': '*' } : {}) },
         // A successful earlier PUT may have lost its response; finalization verifies checksum and size.
-        validateStatus: (status) => status === 200 || status === 412,
-    }).catch(() => {
-        throw new CsvError('csv_upload', 'The original CSV could not be uploaded.')
+        validateStatus: (status) => [200, 408, 409, 412, 500, 502, 503, 504].includes(status),
+    }).catch((err: unknown) => {
+        if (isAxiosError(err) && !err.response && err.request) return
+        throw new CsvError('csv_upload', 'Storage rejected the CSV upload.')
     }).finally(() => {
         agents.httpAgent.destroy()
         agents.httpsAgent.destroy()

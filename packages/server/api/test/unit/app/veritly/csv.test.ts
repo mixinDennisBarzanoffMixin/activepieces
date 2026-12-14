@@ -1,4 +1,5 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
+import { safeHttp } from '@activepieces/server-utils'
 import { csv } from '../../../../src/app/veritly/csv'
 
 it('the scoped S3 import contract accepts bytes and rejects bearer URLs', () => {
@@ -39,4 +40,25 @@ it('keeps the file path, derives safe bounded names and rejects ambiguous inputs
     expect(csv.schema.safeParse({ ...input, url: 'https://example.com/file.csv' }).success).toBe(false)
     expect(csv.schema.safeParse({ mode: 'replace' }).success).toBe(false)
     expect(csv.schema.safeParse({ ...input, id: 'typo' }).success).toBe(false)
+})
+
+it.each([null, 'absent'] as const)('uses the signed CSV precondition %s and reconciles ambiguous responses', async (condition) => {
+    vi.stubEnv('AP_S3_ENDPOINT', 'https://storage.example')
+    const put = vi.spyOn(safeHttp.axios, 'put').mockRejectedValue({ isAxiosError: true, request: {} })
+    const headers = { content_length: 3, x_amz_checksum_sha256: 'A'.repeat(43) + '=', x_amz_meta_sha256: '0'.repeat(64), if_none_match: condition }
+    const signed = { headers, url: 'https://uploads.example/data/asset.csv', token: 'test', expires_at: '2026-12-01T00:00:00Z' }
+    try {
+        await csv.upload(signed, Buffer.from('abc'))
+        const config = put.mock.calls[0][2]
+        expect(config?.headers?.['if-none-match']).toBe(condition === null ? undefined : '*')
+        expect(config?.headers?.['x-amz-checksum-sha256']).toBe(headers.x_amz_checksum_sha256)
+        expect(config?.validateStatus?.(412)).toBe(true)
+        expect(config?.validateStatus?.(501)).toBe(false)
+        put.mockRejectedValueOnce({ isAxiosError: true, response: { status: 501 } })
+        await expect(csv.upload(signed, Buffer.from('abc'))).rejects.toThrow('Storage rejected')
+    }
+    finally {
+        put.mockRestore()
+        vi.unstubAllEnvs()
+    }
 })
