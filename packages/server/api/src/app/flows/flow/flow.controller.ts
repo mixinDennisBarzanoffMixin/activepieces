@@ -26,7 +26,7 @@ import { securityAccess } from '../../core/security/authorization/fastify-securi
 import { applicationEvents } from '../../helper/application-events'
 import { userService } from '../../user/user-service'
 import { membership } from '../../veritly/membership'
-import { flowMutation, save } from '../../veritly/ownership'
+import { flowMutation, remove, save } from '../../veritly/ownership'
 import { migrateFlowVersionTemplate } from '../flow-version/migrations'
 import { FlowEntity } from './flow.entity'
 import { flowService } from './flow.service'
@@ -178,10 +178,7 @@ export const flowController: FastifyPluginAsyncZod = async (app) => {
             id: request.params.id,
             projectId: request.projectId,
         })
-        await flowService(request.log).delete({
-            id: request.params.id,
-            projectId: request.projectId,
-        })
+        await remove(request, request.params.id, request.projectId, request.principal.id)
         applicationEvents(request.log).sendUserEvent(request, {
             action: ApplicationEventName.FLOW_DELETED,
             data: {

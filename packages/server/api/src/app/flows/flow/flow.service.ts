@@ -360,7 +360,7 @@ export const flowService = (log: FastifyBaseLogger) => ({
                 }
             }
 
-            if (operation.type === FlowOperationType.LOCK_AND_PUBLISH || operation.type === FlowOperationType.CHANGE_STATUS) {
+            if (operation.type === FlowOperationType.LOCK_AND_PUBLISH || operation.type === FlowOperationType.CHANGE_STATUS || operation.type === FlowOperationType.LOCK_FLOW || operation.type === FlowOperationType.USE_AS_DRAFT) {
                 const flow = await this.getOneOrThrow({
                     id,
                     projectId,

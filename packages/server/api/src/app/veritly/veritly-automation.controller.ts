@@ -9,6 +9,7 @@ import { flowVersionService } from '../flows/flow-version/flow-version.service'
 import { audit } from './audit'
 import { denied } from './authority'
 import { binding } from './binding'
+import { remove } from './ownership'
 import { previews } from './history-previews'
 import { refusal, target } from './target'
 import {
@@ -252,8 +253,7 @@ export const veritlyAutomationController: FastifyPluginAsyncZod = async (app) =>
         if (!flow || !flowPath(flow, scope)) return { ok: true as const }
         if (flow.ownerId !== ctx.user.id) return denied()
         await audit.flush(flow.id, request.log)
-        await binding(request.log).revoke(request, flow.id, project.id)
-        await flowService(request.log).delete({ id: flow.id, projectId: project.id })
+        await remove(request, flow.id, project.id, ctx.user.id)
         return { ok: true as const }
     })
 
@@ -282,8 +282,7 @@ export const veritlyAutomationController: FastifyPluginAsyncZod = async (app) =>
                 .filter((flow) => flow.ownerId === ctx.user.id && Boolean(flowPath(flow, scope)))
                 .map(async (flow) => {
                     await audit.flush(flow.id, request.log)
-                    await binding(request.log).revoke(request, flow.id, project.id)
-                    await flowService(request.log).delete({ id: flow.id, projectId: project.id })
+                    await remove(request, flow.id, project.id, ctx.user.id)
                 }),
         )
         return { ok: true as const }

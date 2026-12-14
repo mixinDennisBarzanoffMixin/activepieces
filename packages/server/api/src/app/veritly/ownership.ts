@@ -1,6 +1,7 @@
-import { FlowOperationType, FlowVersion, Permission, Principal, PrincipalType } from '@activepieces/shared'
+import { FlowOperationStatus, FlowOperationType, FlowVersion, Permission, Principal, PrincipalType } from '@activepieces/shared'
 import { FastifyRequest } from 'fastify'
 import { z } from 'zod'
+import { distributedLock } from '../database/redis-connections'
 import { flowService } from '../flows/flow/flow.service'
 import { flowRunService } from '../flows/flow-run/flow-run-service'
 import { authority, denied } from './authority'
@@ -21,11 +22,27 @@ export async function flowMutation(request: FastifyRequest) {
     await membership(request.log).assert({ principal: request.principal, projectId: flow.projectId, permission: Permission.WRITE_FLOW })
     authority.project(request.principal, flow.projectId)
     if (request.method === 'DELETE') authority.owner(request.principal, flow)
-    if (request.method === 'DELETE') await binding(request.log).revoke(request, flow.id, flow.projectId)
     if (request.method !== 'POST') return
     const body = operation.parse(request.body)
     if ([FlowOperationType.UPDATE_OWNER, FlowOperationType.UPDATE_METADATA].includes(body.type as FlowOperationType)) denied()
     if (body.type === FlowOperationType.CHANGE_STATUS) authority.owner(request.principal, flow)
+}
+
+// A disconnected publisher can still be registering a webhook. Wait for the
+// edit to finish before retiring its signing credential and scheduling deletion.
+export async function remove(request: FastifyRequest, id: string, projectId: string, owner: string) {
+    return distributedLock(request.log).runExclusive({ key: `flow-edit-${id}`, timeoutInSeconds: 5, fn: async () => {
+        const service = flowService(request.log)
+        const flow = await service.getOne({ id, projectId })
+        if (!flow) return
+        if (flow.ownerId !== owner) return denied()
+        if (flow.operationStatus === FlowOperationStatus.DELETING) {
+            // The queue deduplicates active jobs and retries a previously failed cleanup.
+            return service.addDeleteFlowJob(flow)
+        }
+        await binding(request.log).revoke(request, id, projectId)
+        await service.delete({ id, projectId })
+    } })
 }
 
 // Called inside the flow edit lock, against the exact snapshot being saved.
