@@ -1,44 +1,54 @@
-import { apId, ExecuteFlowJobData, FlowRunStatus, FlowVersionState } from '@activepieces/shared'
-import { FastifyInstance } from 'fastify'
-import { databaseConnection } from '../../../../../src/app/database/database-connection'
-import { runsMetadataQueue } from '../../../../../src/app/flows/flow-run/flow-runs-queue'
+import { apId, ExecuteFlowJobData, FlowRunStatus, FlowStatus, FlowVersionState } from '@activepieces/shared'
+import fastify from 'fastify'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { redisConnections } from '../../../../src/app/database/redis-connections'
+import { databaseConnection } from '../../../../src/app/database/database-connection'
+import { runsMetadataQueue } from '../../../../src/app/flows/flow-run/flow-runs-queue'
 import {
     OfficeEffectConflictError,
     OfficeEffectLeaseError,
     officeEffect,
-} from '../../../../../src/app/veritly/office/office-effect-service'
+} from '../../../../src/app/veritly/office/office-effect-service'
 import {
     OfficeInboxBindingError,
     OfficeInboxConflictError,
     officeInbox,
-} from '../../../../../src/app/veritly/office/office-inbox-service'
-import { officeOutbox } from '../../../../../src/app/veritly/office/office-outbox'
+} from '../../../../src/app/veritly/office/office-inbox-service'
+import { officeOutbox } from '../../../../src/app/veritly/office/office-outbox'
 import {
     claimOfficeJob,
     finishOfficeJob,
     OfficeJobLeaseError,
-} from '../../../../../src/app/veritly/office/office-job-interceptor'
+} from '../../../../src/app/veritly/office/office-job-interceptor'
 import {
     InterceptorVerdict,
     JobOutcome,
-} from '../../../../../src/app/workers/job-queue/job-interceptor'
-import { jobQueue, JobType } from '../../../../../src/app/workers/job-queue/job-queue'
-import { createMockFlow, createMockFlowRun, createMockFlowVersion, mockAndSaveBasicSetup } from '../../../../helpers/mocks'
-import { setupTestEnvironment, teardownTestEnvironment } from '../../../../helpers/test-setup'
-import { db } from '../../../../helpers/db'
+} from '../../../../src/app/workers/job-queue/job-interceptor'
+import { jobQueue, JobType } from '../../../../src/app/workers/job-queue/job-queue'
+import { createMockFlow, createMockFlowRun, createMockFlowVersion, mockAndSaveBasicSetup } from '../../../helpers/mocks'
+import { db } from '../../../helpers/db'
 
-let app: FastifyInstance
+// The piece registry starts unrelated mail services. Only the database and queues are needed.
+vi.mock('../../../../src/app/pieces/metadata/piece-metadata-service', () => ({}))
+vi.mock('../../../../src/app/veritly/mail', () => ({ mail: {} }))
 
-beforeAll(async () => {
-    app = await setupTestEnvironment()
-    await officeOutbox.close()
-})
+const app = fastify()
+describe.skipIf(!process.env.AP_POSTGRES_URL?.match(/\/launch_flows_[a-f0-9]{32}$/))('Office durable delivery', () => {
+    beforeAll(async () => {
+        if (process.env.AP_ENVIRONMENT !== 'test' || process.env.AP_DB_TYPE !== 'POSTGRES' || process.env.AP_REDIS_TYPE !== 'MEMORY') throw new Error('Requires disposable PostgreSQL and in-memory Redis')
+        await databaseConnection().initialize()
+        await jobQueue(app.log).init()
+        await runsMetadataQueue(app.log).init()
+    })
+    afterAll(async () => {
+        await officeOutbox.close()
+        await runsMetadataQueue(app.log).close()
+        await jobQueue(app.log).close()
+        await redisConnections.destroy()
+        if (databaseConnection().isInitialized) await databaseConnection().destroy()
+        await app.close()
+    })
 
-afterAll(async () => {
-    await teardownTestEnvironment()
-})
-
-describe('Office durable delivery', () => {
     it('office_event_commit_before_queue_crash', async () => {
         const input = await binding()
         const event = {
@@ -174,7 +184,6 @@ describe('Office durable delivery', () => {
             event: 'row_changed',
             file: 'office_file_0000000000000000000000000001',
             sheet: 'sheet_1',
-            generation: next.id,
         })
         const attached = await officeInbox.attach({
             ...planned,
@@ -304,6 +313,7 @@ async function binding() {
     const version = createMockFlowVersion({ flowId: flow.id, state: FlowVersionState.LOCKED, valid: true })
     await db.save('flow', flow)
     await db.save('flow_version', version)
+    await db.update('flow', flow.id, { status: FlowStatus.ENABLED, publishedVersionId: version.id })
     const planned = await officeInbox.plan({
         project: mockProject.id,
         flow: flow.id,
@@ -313,7 +323,6 @@ async function binding() {
         event: 'row_changed',
         file: 'office_file_0000000000000000000000000001',
         sheet: 'sheet_1',
-        generation: version.id,
     })
     const attached = await officeInbox.attach({
         ...planned,
