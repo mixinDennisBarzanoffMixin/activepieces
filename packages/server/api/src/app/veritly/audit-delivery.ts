@@ -1,6 +1,19 @@
+import { ActivepiecesError, ErrorCode } from '@activepieces/shared'
 import type { FastifyBaseLogger } from 'fastify'
-import type { DataSource } from 'typeorm'
+import type { DataSource, EntityManager } from 'typeorm'
 import type { Payload } from './notice'
+
+// Hold the binding lock through credential replacement. Audit inserts take a
+// foreign-key lock here, so check the queue in a fresh statement after waiting.
+export async function beforeRotation({ tx, flow }: { tx: EntityManager, flow: string }) {
+    await tx.query('SELECT "flowId" FROM veritly_flow_binding WHERE "flowId"=$1 FOR UPDATE', [flow])
+    const pending: { id: string }[] = await tx.query(
+        'SELECT id FROM veritly_audit_delivery WHERE "flowId"=$1 AND delivered IS NULL LIMIT 1', [flow],
+    )
+    if (pending.length) {
+        throw new ActivepiecesError({ code: ErrorCode.FLOW_OPERATION_IN_PROGRESS, params: { message: 'Flow history is still syncing. Try saving again in a few seconds.' } })
+    }
+}
 
 export class Delivery {
     private timer: NodeJS.Timeout | undefined

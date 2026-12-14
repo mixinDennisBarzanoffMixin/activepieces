@@ -12,6 +12,7 @@ import { flowService } from '../flows/flow/flow.service'
 import { flowRunRepo } from '../flows/flow-run/flow-run-service'
 import { encryptUtils } from '../helper/encryption'
 import { projectRepo } from '../project/project-repo'
+import { beforeRotation } from './audit-delivery'
 import { denied } from './authority'
 import { BindingEntity } from './binding-entity'
 import { failure, Payload } from './notice'
@@ -87,9 +88,12 @@ export const binding = (log: FastifyBaseLogger) => ({
             const values = headers(request, 'authorization')
             if (values.length !== 1 || !values[0]!.startsWith('Bearer ')) return denied()
             const mapped = schema.parse((await projectRepo().findOneByOrFail({ id: project })).metadata).veritly.projectId
-            const res = await call('workflow_binding', mapped, values[0]!.slice(7), { flow })
-            const value = decodeRouteResponse('server', 'workflow_binding', res.status, res.data)
-            await repo().save({ flowId: flow, person, credential: await encryptUtils.encryptString(value.credential) })
+            await repo().manager.transaction(async (tx) => {
+                if (replace) await beforeRotation({ tx, flow })
+                const res = await call('workflow_binding', mapped, values[0]!.slice(7), { flow })
+                const value = decodeRouteResponse('server', 'workflow_binding', res.status, res.data)
+                await repo(tx).save({ flowId: flow, person, credential: await encryptUtils.encryptString(value.credential) })
+            })
         } })
     },
     async removal(project: string, flow: string, body: string) {

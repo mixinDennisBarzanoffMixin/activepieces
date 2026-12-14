@@ -6,7 +6,7 @@ import { AuditFailure1802000000000 } from '../../../../src/app/database/migratio
 import { WebhookExpiry1803000000000 } from '../../../../src/app/database/migration/postgres/1803000000000-WebhookExpiry'
 import { ProjectRestore1807000000000 } from '../../../../src/app/database/migration/postgres/1807000000000-ProjectRestore'
 import { encryptUtils } from '../../../../src/app/helper/encryption'
-import { Delivery } from '../../../../src/app/veritly/audit-delivery'
+import { beforeRotation, Delivery } from '../../../../src/app/veritly/audit-delivery'
 import { Expiries } from '../../../../src/app/veritly/expiry'
 
 const url = process.env.SERVER_POSTGRES_URL
@@ -23,7 +23,7 @@ const delivery = new Delivery({ db: () => db, send: async (_flow, payload) => {
 beforeAll(async () => {
     await db.initialize()
     for (const sql of `CREATE TABLE flow(id varchar PRIMARY KEY, metadata jsonb);
-        CREATE TABLE veritly_flow_binding("flowId" varchar PRIMARY KEY REFERENCES flow(id));
+        CREATE TABLE veritly_flow_binding("flowId" varchar PRIMARY KEY REFERENCES flow(id),person varchar NOT NULL DEFAULT 'first');
         CREATE TABLE flow_version(id varchar PRIMARY KEY,"flowId" varchar,"displayName" text,state text,created timestamptz,updated timestamptz);
         CREATE TABLE flow_run(id varchar PRIMARY KEY,"flowId" varchar,status text,updated timestamptz,"failedStep" jsonb);
         CREATE TABLE waitpoint("flowRunId" varchar,type text)`.split(';')) await db.query(sql)
@@ -121,6 +121,51 @@ it('captures safe failure metadata in the run transaction before retries or late
     const [row] = await db.query(`SELECT payload FROM veritly_audit_delivery WHERE payload->>'run'='failure' AND payload->>'state'='failed'`)
     expect(row.payload.fault).toEqual({ status: 'FAILED', failedStep: { displayName: 'Write to Sheet', http: 404 } })
     expect(JSON.stringify(row.payload)).not.toContain('private provider body')
+}, 5000)
+
+it('keeps queued edits and runs with their runner until delivery succeeds', async () => {
+    const flow = 'transfer'
+    await db.query(`INSERT INTO flow(id,metadata) VALUES('transfer','{"veritly":{"path":"flows/Transfer.auto"}}')`)
+    await db.query(`INSERT INTO veritly_flow_binding VALUES('transfer')`)
+    await db.query(`INSERT INTO flow_version(id,"flowId","displayName",state,created,updated) VALUES('prior','transfer','Prior','LOCKED',now(),now())`)
+    await db.query(`INSERT INTO flow_run(id,"flowId",status,updated) VALUES('execution','transfer','RUNNING',now())`)
+    const transfer = () => db.transaction(async (tx) => {
+        await beforeRotation({ tx, flow })
+        await tx.query(`UPDATE veritly_flow_binding SET person='second' WHERE "flowId"=$1`, [flow])
+    })
+    const sent: string[] = []
+    const scoped = new Delivery({ db: () => db, send: async (id, payload) => {
+        if (id !== flow) return
+        const [row] = await db.query('SELECT person FROM veritly_flow_binding WHERE "flowId"=$1', [flow])
+        sent.push(`${payload.run}:${row.person}`)
+    } })
+    const log = pino({ enabled: false })
+    await expect(transfer()).rejects.toMatchObject({ error: { code: 'FLOW_OPERATION_IN_PROGRESS' } })
+    await scoped.flush(flow, log)
+    await expect(transfer()).rejects.toMatchObject({ error: { code: 'FLOW_OPERATION_IN_PROGRESS' } })
+    scoped.start(log)
+    await scoped.close()
+    await transfer()
+    await db.query(`INSERT INTO flow_run(id,"flowId",status,updated) VALUES('next','transfer','RUNNING',now())`)
+    scoped.start(log)
+    await scoped.close()
+    expect(sent).toEqual(['prior:first', 'execution:first', 'next:second'])
+}, 5000)
+
+it('serializes a concurrent audit insert with consent replacement', async () => {
+    const flow = 'concurrent'
+    await db.query(`INSERT INTO flow(id,metadata) VALUES('concurrent','{"veritly":{"path":"flows/Concurrent.auto"}}')`)
+    await db.query(`INSERT INTO veritly_flow_binding VALUES('concurrent')`)
+    const insert = () => db.transaction(async (tx) => {
+        await tx.query("SET LOCAL lock_timeout='250ms'")
+        await tx.query(`INSERT INTO flow_run(id,"flowId",status,updated) VALUES('during',$1,'RUNNING',now())`, [flow])
+    })
+    await db.transaction(async (tx) => {
+        await beforeRotation({ tx, flow })
+        await expect(insert()).rejects.toMatchObject({ code: '55P03' })
+    })
+    await insert()
+    expect(await db.query('SELECT delivered FROM veritly_audit_delivery WHERE "flowId"=$1', [flow])).toEqual([{ delivered: null }])
 }, 5000)
 
 it('projects only referenced non-refreshable OAuth expiry and expires existing webhook keys', async () => {

@@ -12,6 +12,7 @@ import { flowExecutionCache } from '../flows/flow/flow-execution-cache'
 import { flowService } from '../flows/flow/flow.service'
 import { flowVersionRepo, flowVersionService } from '../flows/flow-version/flow-version.service'
 import { EncryptedObject, encryptUtils } from '../helper/encryption'
+import { beforeRotation } from './audit-delivery'
 import { authority, denied } from './authority'
 import { BindingEntity } from './binding-entity'
 import { connections } from './connections'
@@ -90,7 +91,8 @@ export const restores: FastifyPluginAsyncZod = async (app) => {
                     authorize: (version) => save(request, version, async () => {
                         // The native coordinator rotates the matching consent in
                         // its still-open SQL transaction, so it rolls back too.
-                        await binding().save({ flowId: row.flow, person: authority.scope(principal).person, credential: await encryptUtils.encryptString(credential) })
+                        await beforeRotation({ tx, flow: row.flow })
+                        await binding(tx).save({ flowId: row.flow, person: authority.scope(principal).person, credential: await encryptUtils.encryptString(credential) })
                     }),
                 })
                 const revision = await flowVersionRepo().countBy({ flowId: row.flow, state: FlowVersionState.LOCKED })
