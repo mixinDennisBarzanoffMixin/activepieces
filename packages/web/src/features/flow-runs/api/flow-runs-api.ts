@@ -53,6 +53,21 @@ export const flowRunsApi = {
   retry(flowRunId: string, request: RetryFlowRequestBody): Promise<FlowRun> {
     return api.post<FlowRun>(`/v1/flow-runs/${flowRunId}/retry`, request);
   },
+  // The socket keeps the WorkOS credentials from its upgrade. Start with the
+  // current browser session and never enqueue a mutation for reconnect.
+  test(
+    request: TestFlowRunRequestBody & { projectId: string },
+  ): Promise<FlowRun> {
+    return api.post<FlowRun>('/v1/flow-runs/test', request).catch((err) => {
+      if (api.isError(err) && err.response?.status === 401)
+        throw new Error('Your session expired. Sign in again.');
+      if (api.isError(err) && err.response?.status === 403)
+        throw new Error('Check your project access and who owns this flow.');
+      throw new Error(
+        'Could not confirm the start. Check Runs before trying again.',
+      );
+    });
+  },
   async subscribeToTestFlowOrManualRun(
     socket: Socket,
     request: TestFlowRunRequestBody,
@@ -72,7 +87,15 @@ export const flowRunsApi = {
         : WebsocketServerEvent.TEST_FLOW_RUN,
       request,
     );
-    const initialRun = await started;
+    flowRunsApi.follow({ socket, initialRun: await started, onUpdate });
+  },
+  follow({ socket, initialRun, onUpdate }: {
+    socket: Socket;
+    initialRun: FlowRun;
+    onUpdate: (
+      response: Pick<UpdateRunProgressRequest, 'flowRun' | 'step'>,
+    ) => void;
+  }) {
     onUpdate({
       flowRun: initialRun,
     });

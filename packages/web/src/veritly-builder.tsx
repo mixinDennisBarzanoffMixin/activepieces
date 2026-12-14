@@ -52,6 +52,7 @@ function Actions(props: { people: Record<string, string>; editable: boolean }) {
     .parse(flow.metadata);
   const person = meta.veritly.runnerUserId || meta.veritly.creatorUserId;
   const action = useMutation({
+    retry: false,
     mutationFn: async (kind: 'save' | 'run' | 'enable' | 'disable') => {
       if (!props.editable) throw new Error('Viewing only');
       await new ActivepiecesSave(store).flush();
@@ -95,11 +96,16 @@ function Actions(props: { people: Record<string, string>; editable: boolean }) {
         return;
       }
       store.getState().clearRun(props.editable);
-      await flowRunsApi.subscribeToTestFlowOrManualRun(
+      const started = await flowRunsApi.test({
+        projectId: saved.projectId,
+        flowVersionId: saved.version.id,
+      });
+      flowRunsApi.follow({
         socket,
-        { flowVersionId: saved.version.id },
-        (response) => {
+        initialRun: started,
+        onUpdate: (response) => {
           const state = store.getState();
+          if (state.run && state.run.id !== started.id) return;
           const steps = state.run?.steps || {};
           state.setRun(
             {
@@ -116,8 +122,7 @@ function Actions(props: { people: Record<string, string>; editable: boolean }) {
             saved.version,
           );
         },
-        false,
-      );
+      });
     },
     onError: (err) => toast.error(err.message),
   });
@@ -272,10 +277,11 @@ function Run(props: { active: boolean; editable: boolean }) {
       .get(item.flowId, { versionId: item.flowVersionId })
       .then((flow) => {
         if (item.flowId !== store.getState().flow.id) return;
+        if (!id && item.id !== store.getState().run?.id) return;
         store.getState().setRun(item, flow.version);
       })
       .catch((err: Error) => toast.error(err.message));
-  }, [detail.data, store]);
+  }, [detail.data, id, store]);
   return null;
 }
 
