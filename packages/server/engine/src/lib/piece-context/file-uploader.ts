@@ -12,7 +12,7 @@ export function createFileUploader({ engineToken, apiUrl }: CreateFileUploaderPa
                 )
             }
             validateFileSize(data, maxFileSizeMb)
-            const { readUrl } = await engineFileApi.upload({
+            const { url } = await engineFileApi.upload({
                 engineToken,
                 apiUrl,
                 fileId: apId(),
@@ -20,7 +20,7 @@ export function createFileUploader({ engineToken, apiUrl }: CreateFileUploaderPa
                 fileName,
                 data,
             })
-            return readUrl
+            return url
         },
     }
 }

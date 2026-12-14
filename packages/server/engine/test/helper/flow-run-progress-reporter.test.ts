@@ -20,7 +20,7 @@ vi.mock('../../src/lib/worker-socket', () => ({
 }))
 
 vi.mock('fetch-retry', () => ({
-    default: () => async () => new Response(JSON.stringify({ readUrl: 'https://mock.read.url/logs' }), {
+    default: () => async () => new Response(JSON.stringify({ readUrl: 'https://mock.read.url/api/v1/files/logs?token=private' }), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
     }),
@@ -160,6 +160,21 @@ describe('flow-run-progress-reporter slicing in single-step test mode', () => {
 
         const stepResponse = uploadRunLogMock.mock.calls.at(-1)![0].stepResponse
         expect(stepResponse!.output).toEqual(big)
+    })
+
+    it('stores a project download reference for large journal entries', async () => {
+        const context = FlowExecutorContext.empty({
+            engineApi: { engineToken: 'worker', internalApiUrl: 'http://localhost/api/' },
+        })
+        const saved = await context.upsertStep('export', GenericStepOutput.create({
+            type: FlowActionType.PIECE,
+            status: StepOutputStatus.SUCCEEDED,
+            input: {},
+            output: 'x'.repeat(40_000),
+        }))
+        expect(saved.steps.export.output).toMatchObject({
+            url: expect.stringMatching(/^https:\/\/mock\.read\.url\/api\/v1\/files\/[a-zA-Z0-9]{21}\/download$/),
+        })
     })
 
     it('streams the original payload via updateStepProgress even when upsertStep slices the output', async () => {

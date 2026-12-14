@@ -1,10 +1,16 @@
 import { ApFile } from '@activepieces/pieces-framework'
-import { isBase64, isNil, isString } from '@activepieces/shared'
-import { ProcessorFn } from './types'
+import { ApId, isBase64, isNil, isString } from '@activepieces/shared'
+import { FileAccess, ProcessorFn } from './types'
 
-export const fileProcessor: ProcessorFn = async (_property, urlOrBase64) => {
+export const fileProcessor: ProcessorFn = async (_property, urlOrBase64, access) => {
     if (isNil(urlOrBase64) || !isString(urlOrBase64)) {
         return null
+    }
+    const id = /\/files\/([^/]+)\/download$/.exec(urlOrBase64)?.[1]
+    if (id && access && ApId.safeParse(id).success && urlOrBase64 === `${access.publicApiUrl}v1/files/${id}/download`) {
+        // Only the configured internal API receives the current job credential.
+        return handleUrlFile(`${access.internalApiUrl}v1/files/${id}/download`, access)
+            .catch(() => { throw new Error('The saved file is unavailable to this run.') })
     }
     try {
         const file = handleBase64File(urlOrBase64)
@@ -13,8 +19,7 @@ export const fileProcessor: ProcessorFn = async (_property, urlOrBase64) => {
         }
         return await handleUrlFile(urlOrBase64)
     }
-    catch (e) {
-        console.error(e)
+    catch {
         return null
     }
 }
@@ -36,8 +41,13 @@ function handleBase64File(propertyValue: string): ApFile | null {
     )
 }
 
-async function handleUrlFile(path: string): Promise<ApFile | null> {
-    const fileResponse = await fetch(path, { signal: AbortSignal.timeout(5000) })
+async function handleUrlFile(path: string, access?: FileAccess): Promise<ApFile | null> {
+    const signal = AbortSignal.timeout(5000)
+    const fileResponse = await fetch(path, access ? {
+        headers: { authorization: `Bearer ${access.engineToken}` },
+        redirect: 'error',
+        signal,
+    } : { signal })
     if (!fileResponse.ok) throw new Error(`File download failed (${fileResponse.status}).`)
 
     const filename = getFileName(path, fileResponse.headers.get('content-disposition'), fileResponse.headers.get('content-type') ?? undefined) ?? 'unknown'
@@ -61,7 +71,7 @@ function getFileName(path: string, disposition: string | null, mimeType: string 
         const resolvedExtension = mimeType ? mimeExtension(mimeType) : null
         return `unknown.${resolvedExtension ?? 'bin'}`
     }
-    const utf8FilenameRegex = /filename\*=UTF-8''([\w%\-.]+)(?:; ?|$)/i
+    const utf8FilenameRegex = /filename\*=UTF-8''([^;\s]+)(?:; ?|$)/i
     if (utf8FilenameRegex.test(disposition)) {
         const result = utf8FilenameRegex.exec(disposition)
         if (result && result.length > 1) {

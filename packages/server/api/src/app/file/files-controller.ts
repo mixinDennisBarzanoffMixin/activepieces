@@ -1,10 +1,12 @@
-import { ActivepiecesError, ALL_PRINCIPAL_TYPES, ApId, assertNotNullOrUndefined, EnginePrincipal, ErrorCode, FileCompression, FileTransportQueryParams, FileType, isNil, Principal, PrincipalType } from '@activepieces/shared'
+import { ActivepiecesError, ALL_PRINCIPAL_TYPES, ApId, assertNotNullOrUndefined, EnginePrincipal, ErrorCode, FileCompression, FileTransportQueryParams, FileType, isNil, Permission, Principal, PrincipalType } from '@activepieces/shared'
 import { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
 import { StatusCodes } from 'http-status-codes'
 import { z } from 'zod'
 import { accessTokenManager } from '../authentication/lib/access-token-manager'
+import { ProjectResourceType } from '../core/security/authorization/common'
 import { securityAccess } from '../core/security/authorization/fastify-security'
 import { AppSystemProp } from '../helper/system/system-props'
+import { FileEntity } from './file.entity'
 import { fileService } from './file.service'
 import { ENGINE_WRITABLE_FILE_TYPES, filesService, fileTransportHeaders } from './files-service'
 import { signedFileTransport } from './signed-file-transport'
@@ -90,6 +92,27 @@ export const filesController: FastifyPluginAsyncZod = async (app) => {
             platformId: principal.platform.id,
         })
         return reply.status(StatusCodes.OK).send({ fileId, readUrl })
+    })
+
+    app.get('/:id/download', {
+        config: {
+            security: securityAccess.project([PrincipalType.USER, PrincipalType.ENGINE], Permission.READ_RUN, {
+                type: ProjectResourceType.TABLE,
+                tableName: FileEntity,
+            }),
+        },
+        schema: { params: z.object({ id: ApId }) },
+    }, async (request, reply) => {
+        const file = await fileService(request.log).getDataOrThrow({
+            fileId: request.params.id,
+            projectId: request.projectId,
+            type: [FileType.FLOW_STEP_FILE, FileType.FLOW_RUN_LOG_SLICE],
+        })
+        const name = file.fileName || `${request.params.id}.bin`
+        return reply.type('application/octet-stream')
+            .header('Cache-Control', 'private, no-store')
+            .header('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(name)}`)
+            .send(file.data)
     })
 
     app.get('/:fileId', {

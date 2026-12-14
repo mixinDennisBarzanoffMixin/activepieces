@@ -27,6 +27,7 @@ import { AgentTimeline } from '@/features/agents';
 import { flowRunUtils } from '@/features/flow-runs';
 import { piecesHooks } from '@/features/pieces';
 import { flagsHooks } from '@/hooks/flags-hooks';
+import { downloadOutput } from '@/lib/dom-utils';
 import { formatUtils } from '@/lib/format-utils';
 
 import { useBuilderStateContext } from '../builder-hooks';
@@ -322,16 +323,14 @@ const SlicedOutputDownload = ({
         )}
       </span>
     </div>
-    <Button asChild variant="outline" size="sm" className="w-fit gap-2">
-      <a
-        href={slicedOutputRef.url}
-        target="_blank"
-        rel="noopener noreferrer"
-        download
-      >
-        <Download className="w-4 h-4" />
-        {t('Download output')}
-      </a>
+    <Button
+      variant="outline"
+      size="sm"
+      className="w-fit gap-2"
+      onClick={() => downloadOutput(slicedOutputRef.url)}
+    >
+      <Download className="w-4 h-4" />
+      {t('Download output')}
     </Button>
   </div>
 );

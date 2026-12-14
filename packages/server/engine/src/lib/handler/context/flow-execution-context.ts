@@ -218,14 +218,14 @@ async function maybeSliceOutput(value: unknown, engineApi?: EngineApiConfig): Pr
         return undefined
     }
     const data = new TextEncoder().encode(JSON.stringify(value))
-    const { fileId, readUrl } = await engineFileApi.upload({
+    const { fileId, url } = await engineFileApi.upload({
         apiUrl: engineApi.internalApiUrl,
         engineToken: engineApi.engineToken,
         fileId: apId(),
         type: FileType.FLOW_RUN_LOG_SLICE,
         data,
     })
-    return { ref: { fileId, size, url: readUrl } }
+    return { ref: { fileId, size, url } }
 }
 
 async function materializeStep(step: StepOutput, engineApi: EngineApiConfig | undefined, cache: Map<string, Promise<unknown>>): Promise<unknown> {

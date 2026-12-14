@@ -1,6 +1,8 @@
 import { apId, FileType, PrincipalType } from '@activepieces/shared'
 import { FastifyInstance } from 'fastify'
 import { StatusCodes } from 'http-status-codes'
+import { onTestFinished } from 'vitest'
+import { engineLease } from '../../../../src/app/authentication/lib/engine-lease'
 import { filesService } from '../../../../src/app/file/files-service'
 import { generateMockToken } from '../../../helpers/auth'
 import { mockAndSaveBasicSetup } from '../../../helpers/mocks'
@@ -131,6 +133,51 @@ describe('Files Controller', () => {
                 StatusCodes.INTERNAL_SERVER_ERROR,
             ]).toContain(response?.statusCode)
         })
+    })
+
+    it.each([FileType.FLOW_STEP_FILE, FileType.FLOW_RUN_LOG_SLICE, FileType.FLOW_RUN_LOG])('scopes authenticated downloads of %s to the owning project and allowed types', async (type) => {
+        const { mockProject, mockPlatform } = await mockAndSaveBasicSetup()
+        const token = (projectId: string) => generateMockToken({
+            type: PrincipalType.ENGINE,
+            claim: 'test-claim-0000000000000000',
+            scope: { kind: 'system' },
+            id: apId(),
+            projectId,
+            platform: { id: mockPlatform.id },
+        })
+        const id = apId()
+        const url = `/api/v1/files/${id}`
+        const put = await app!.inject({
+            method: 'PUT',
+            url,
+            query: { token: await token(mockProject.id) },
+            headers: {
+                'content-type': 'application/octet-stream',
+                'x-ap-file-type': type,
+                'x-ap-file-name': 'test document.docx',
+            },
+            payload: Buffer.from('document'),
+        })
+        expect(put.statusCode).toBe(StatusCodes.OK)
+        const get = async (project: string) => app!.inject({
+            method: 'GET',
+            url: `${url}/download`,
+            headers: { authorization: `Bearer ${await token(project)}` },
+        })
+        expect((await app!.inject({ method: 'GET', url: `${url}/download` })).statusCode).toBeGreaterThanOrEqual(400)
+        expect((await get(mockProject.id)).statusCode).toBe(StatusCodes.FORBIDDEN)
+        // No worker owns a queue job in this fixture. Isolate the file checks from the job lease.
+        const lease = vi.spyOn(engineLease, 'assert').mockResolvedValue(undefined)
+        onTestFinished(() => lease.mockRestore())
+        expect((await get(apId())).statusCode).toBe(StatusCodes.NOT_FOUND)
+        const response = await get(mockProject.id)
+        if (type === FileType.FLOW_RUN_LOG) {
+            expect(response.statusCode).toBe(StatusCodes.NOT_FOUND)
+            return
+        }
+        expect(response.statusCode).toBe(StatusCodes.OK)
+        expect(response.body).toBe('document')
+        expect(response.headers['content-disposition']).toContain('test%20document.docx')
     })
 
     describe('GET /v1/files/:fileId', () => {

@@ -43,7 +43,7 @@ describe('file-uploader service', () => {
         ).rejects.toThrow(FileSizeError)
     })
 
-    it('returns the read url from the response header on the proxy path', async () => {
+    it('returns a tokenless download path on the proxy path', async () => {
         const readUrl = 'https://api.example.com/v1/files/abc123?token=xyz'
 
         vi.spyOn(global, 'fetch').mockResolvedValue(new Response(
@@ -60,11 +60,11 @@ describe('file-uploader service', () => {
         const files = createFileUploader(SERVICE_PARAMS)
         const result = await files.write({ fileName: 'test.txt', data: Buffer.from('hello') })
 
-        expect(result).toBe(readUrl)
+        expect(result).toMatch(/^https:\/\/api\.example\.com\/v1\/files\/[a-zA-Z0-9]{21}\/download$/)
         expect(global.fetch).toHaveBeenCalledTimes(1)
     })
 
-    it('follows the redirect to S3 and uses the header-supplied read url', async () => {
+    it('follows the redirect to S3 without exposing either signed URL', async () => {
         const readUrl = 'https://api.example.com/v1/files/abc123?token=xyz'
         const s3Url = 'https://s3.example.com/upload?signed=true'
 
@@ -81,7 +81,7 @@ describe('file-uploader service', () => {
         const files = createFileUploader(SERVICE_PARAMS)
         const result = await files.write({ fileName: 'test.txt', data: Buffer.from('hello') })
 
-        expect(result).toBe(readUrl)
+        expect(result).toMatch(/^https:\/\/api\.example\.com\/v1\/files\/[a-zA-Z0-9]{21}\/download$/)
         expect(global.fetch).toHaveBeenCalledTimes(2)
     })
 

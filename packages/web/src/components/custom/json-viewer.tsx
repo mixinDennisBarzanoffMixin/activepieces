@@ -14,7 +14,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
-import { isStepFileUrl } from '@/lib/dom-utils';
+import { downloadOutput, isStepFileUrl } from '@/lib/dom-utils';
 import { cn } from '@/lib/utils';
 
 type JsonViewerProps = {
@@ -97,6 +97,7 @@ const JsonViewer = React.memo(
     };
 
     const handleDownloadFile = (fileUrl: string, ext = '') => {
+      if (fileUrl.endsWith('/download')) return downloadOutput(fileUrl);
       const link = document.createElement('a');
       link.href = fileUrl;
       link.download = `${typeof title === 'string' ? title : 'data'}${ext}`;

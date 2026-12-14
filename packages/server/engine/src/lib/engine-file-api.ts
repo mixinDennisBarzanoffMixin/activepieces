@@ -51,7 +51,7 @@ export const engineFileApi = {
             if (!readUrlFromHeader) {
                 throw new EngineGenericError('EngineFileUploadError', `Server redirect response missing ${READ_URL_HEADER} header`)
             }
-            return { fileId, readUrl: readUrlFromHeader }
+            return receipt(fileId, readUrlFromHeader)
         }
 
         if (!initial.ok) {
@@ -62,13 +62,13 @@ export const engineFileApi = {
         }
 
         if (readUrlFromHeader) {
-            return { fileId, readUrl: readUrlFromHeader }
+            return receipt(fileId, readUrlFromHeader)
         }
         const body = await initial.json() as { readUrl?: unknown }
         if (typeof body.readUrl !== 'string') {
             throw new EngineGenericError('EngineFileUploadError', 'Upload response missing readUrl')
         }
-        return { fileId, readUrl: body.readUrl }
+        return receipt(fileId, body.readUrl)
     },
     async download({ engineToken, apiUrl, fileId }: DownloadFileParams): Promise<Uint8Array> {
         const fetchWithRetry = fetchRetry(global.fetch)
@@ -96,6 +96,11 @@ export const engineFileApi = {
         }
         return raw
     },
+}
+
+// Keep the signed transport URL out of step results, effect receipts and log slices.
+function receipt(fileId: string, signed: string): UploadResult {
+    return { fileId, url: new URL(`${fileId}/download`, signed).href }
 }
 
 function buildPutHeaders({ type, fileName, compression, contentLength }: BuildHeadersParams): Record<string, string> {
@@ -135,7 +140,7 @@ type UploadParams = {
 
 type UploadResult = {
     fileId: string
-    readUrl: string
+    url: string
 }
 
 type DownloadFileParams = {

@@ -34,6 +34,7 @@ export const triggerHelper = {
             apiUrl: constants.internalApiUrl,
             engineToken: constants.engineToken,
             devPieces: constants.devPieces,
+            publicApiUrl: constants.publicApiUrl,
             propertySettings,
             stepNames: constants.stepNames,
         })
@@ -88,6 +89,7 @@ export const triggerHelper = {
             apiUrl: constants.internalApiUrl,
             engineToken: params.engineToken,
             devPieces: constants.devPieces,
+            publicApiUrl: constants.publicApiUrl,
             propertySettings,
             stepNames: constants.stepNames,
         })
@@ -244,7 +246,7 @@ type ExecuteTriggerParams = {
     constants: EngineConstants
 }
 
-async function prepareTriggerExecution({ pieceName, pieceVersion, triggerName, input, propertySettings, projectId, apiUrl, engineToken, devPieces, stepNames }: PrepareTriggerExecutionParams) {
+async function prepareTriggerExecution({ pieceName, pieceVersion, triggerName, input, propertySettings, projectId, apiUrl, publicApiUrl, engineToken, devPieces, stepNames }: PrepareTriggerExecutionParams) {
     const { piece, pieceTrigger } = await pieceLoader.getPieceAndTriggerOrThrow({
         pieceName,
         pieceVersion,
@@ -263,7 +265,7 @@ async function prepareTriggerExecution({ pieceName, pieceVersion, triggerName, i
         executionState: FlowExecutorContext.empty(),
     })
 
-    const { processedInput, errors } = await propsProcessor.applyProcessorsAndValidators(resolvedInput, pieceTrigger.props, piece.auth, pieceTrigger.requireAuth, propertySettings)
+    const { processedInput, errors } = await propsProcessor.applyProcessorsAndValidators(resolvedInput, pieceTrigger.props, piece.auth, pieceTrigger.requireAuth, propertySettings, { internalApiUrl: apiUrl, publicApiUrl, engineToken })
 
     if (Object.keys(errors).length > 0) {
         throw new Error(JSON.stringify(errors, null, 2))
@@ -280,6 +282,7 @@ type PrepareTriggerExecutionParams = {
     propertySettings: Record<string, PropertySettings>
     projectId: string
     apiUrl: string
+    publicApiUrl: string
     engineToken: string
     devPieces: string[]
     stepNames: string[]
