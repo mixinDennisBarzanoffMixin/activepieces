@@ -13,6 +13,6 @@ export const triggerRunController: FastifyPluginAsyncZod = async (app) => {
 
 const GetStatusReportSchema = {
     config: {
-        security: securityAccess.publicPlatform([PrincipalType.USER]),
+        security: securityAccess.platformAdminOnly([PrincipalType.USER]),
     },
 }
