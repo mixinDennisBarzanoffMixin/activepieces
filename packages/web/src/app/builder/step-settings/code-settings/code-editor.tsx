@@ -140,6 +140,12 @@ const CodeEditor = ({
           )
         )}
       </div>
+      <p
+        role="alert"
+        className="rounded border border-destructive/40 bg-destructive/10 px-2 py-1 text-sm text-destructive"
+      >
+        {t('Code steps are not available yet. A flow with a code step will fail when it reaches it.')}
+      </p>
       <CodeMirror
         value={activeTab === 'code' ? code : packageJson}
         className="border-none"

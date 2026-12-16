@@ -81,121 +81,35 @@ afterEach(async () => {
 })
 
 describe('pieceInstaller', () => {
-    it('keeps development pieces out of the locked registry install', async () => {
+    it('installs nothing for the pieces shipped with Veritly', async () => {
+        dev.push('veritly-data')
+        const native = makePiece('@activepieces/piece-veritly-data', '0.3.0')
+        await pieceInstaller(fakeLog, fakeApiClient).install({ pieces: [native], includeFilters: true })
+        expect(mockInstall).not.toHaveBeenCalled()
+        expect(await pathExists(pieceDirPath(native))).toBe(false)
+    })
+
+    it('refuses any piece that is not shipped, so it cannot be fetched or run even when bun is present', async () => {
         dev.push('veritly-data')
         const native = makePiece('@activepieces/piece-veritly-data', '0.3.0')
         const community = makePiece('@activepieces/piece-text-helper', '0.6.8')
         mockInstall.mockResolvedValue({ stdout: '', stderr: '', exitCode: 0 })
-        await pieceInstaller(fakeLog, fakeApiClient).install({ pieces: [native, community], includeFilters: true })
-        expect(mockInstall).toHaveBeenCalledWith({ path: testWorkspace, filtersPath: ['pieces/@activepieces/piece-text-helper-0.6.8'] })
-        expect(await pathExists(pieceDirPath(native))).toBe(false)
-        expect(await pathExists(readyFilePath(community))).toBe(true)
-    })
-    it('batch install succeeds — all pieces marked ready', async () => {
-        const piece1 = makePiece('@activepieces/piece-a')
-        const piece2 = makePiece('@activepieces/piece-b')
-        const installer = pieceInstaller(fakeLog, fakeApiClient)
-
-        mockInstall.mockResolvedValueOnce({ output: '' })
-
-        await installer.install({ pieces: [piece1, piece2], includeFilters: true })
-
-        expect(mockInstall).toHaveBeenCalledOnce()
-        expect(await pathExists(readyFilePath(piece1))).toBe(true)
-        expect(await pathExists(readyFilePath(piece2))).toBe(true)
-    })
-
-    it('batch fails with good and bad piece — good piece marked ready, bad piece rolled back', async () => {
-        const good = makePiece('@activepieces/piece-good')
-        const bad = makePiece('@activepieces/piece-bad')
-        const installer = pieceInstaller(fakeLog, fakeApiClient)
-
-        mockInstall
-            .mockRejectedValueOnce(new Error('workspace:* resolve error'))  // batch attempt
-            .mockResolvedValueOnce({ output: '' })                           // good individual
-            .mockRejectedValueOnce(new Error('workspace:* resolve error'))  // bad individual
-
-        const error = await installer.install({ pieces: [good, bad], includeFilters: false }).catch(e => e as Error)
-
+        const error = await pieceInstaller(fakeLog, fakeApiClient)
+            .install({ pieces: [native, community], includeFilters: true })
+            .catch((caught: Error) => caught)
         expect(error).toBeInstanceOf(Error)
-        expect(error.message).toContain('@activepieces/piece-bad@1.0.0')
-        expect(error.message).not.toContain('@activepieces/piece-good@1.0.0')
-        expect(mockInstall).toHaveBeenCalledTimes(3)
-
-        expect(await pathExists(readyFilePath(good))).toBe(true)
-        expect(await pathExists(pieceDirPath(bad))).toBe(false)
-    })
-
-    it('batch fails with both pieces bad — both rolled back, error names both', async () => {
-        const piece1 = makePiece('@activepieces/piece-x')
-        const piece2 = makePiece('@activepieces/piece-y')
-        const installer = pieceInstaller(fakeLog, fakeApiClient)
-
-        mockInstall
-            .mockRejectedValueOnce(new Error('workspace:* resolve error'))  // batch
-            .mockRejectedValueOnce(new Error('workspace:* resolve error'))  // piece-x individual
-            .mockRejectedValueOnce(new Error('workspace:* resolve error'))  // piece-y individual
-
-        const error = await installer.install({ pieces: [piece1, piece2], includeFilters: false }).catch(e => e as Error)
-
-        expect(error).toBeInstanceOf(Error)
-        expect(error.message).toContain('@activepieces/piece-x@1.0.0')
-        expect(error.message).toContain('@activepieces/piece-y@1.0.0')
-        expect(mockInstall).toHaveBeenCalledTimes(3)
-
-        expect(await pathExists(pieceDirPath(piece1))).toBe(false)
-        expect(await pathExists(pieceDirPath(piece2))).toBe(false)
-    })
-
-    it('single piece fails — rolled back immediately, no individual retry', async () => {
-        const piece = makePiece('@activepieces/piece-solo')
-        const installer = pieceInstaller(fakeLog, fakeApiClient)
-
-        mockInstall.mockRejectedValueOnce(new Error('install failure'))
-
-        await expect(installer.install({ pieces: [piece], includeFilters: true })).rejects.toThrow('install failure')
-
-        expect(mockInstall).toHaveBeenCalledOnce()
-        expect(await pathExists(pieceDirPath(piece))).toBe(false)
-    })
-
-    it('piece already installed — bun install never called', async () => {
-        const piece = makePiece('@activepieces/piece-cached')
-        const pieceDir = pieceDirPath(piece)
-
-        await mkdir(join(pieceDir, 'node_modules'), { recursive: true })
-        await writeFile(join(pieceDir, 'ready'), 'true')
-
-        const installer = pieceInstaller(fakeLog, fakeApiClient)
-        await installer.install({ pieces: [piece], includeFilters: true })
-
+        expect((error as Error).message).toContain('not available yet')
+        expect((error as Error).message).toContain('piece-text-helper')
         expect(mockInstall).not.toHaveBeenCalled()
+        expect(await pathExists(readyFilePath(community))).toBe(false)
     })
 
-    it('individual fallback always passes --filter path regardless of includeFilters', async () => {
-        const piece1 = makePiece('@activepieces/piece-filter-a')
-        const piece2 = makePiece('@activepieces/piece-filter-b')
-        const installer = pieceInstaller(fakeLog, fakeApiClient)
-
-        mockInstall
-            .mockRejectedValueOnce(new Error('batch error'))
-            .mockResolvedValueOnce({ output: '' })
-            .mockResolvedValueOnce({ output: '' })
-
-        // Use includeFilters: false so the batch call has no filters
-        await installer.install({ pieces: [piece1, piece2], includeFilters: false })
-
-        expect(mockInstall).toHaveBeenCalledTimes(3)
-
-        // Batch call uses empty filtersPath because includeFilters is false
-        expect(mockInstall.mock.calls[0]?.[0]).toMatchObject({ filtersPath: [] })
-
-        // Individual calls must always include the --filter path (sequential order)
-        expect(mockInstall.mock.calls[1]?.[0]).toMatchObject({
-            filtersPath: [expect.stringContaining(`${piece1.pieceName}-${piece1.pieceVersion}`)],
-        })
-        expect(mockInstall.mock.calls[2]?.[0]).toMatchObject({
-            filtersPath: [expect.stringContaining(`${piece2.pieceName}-${piece2.pieceVersion}`)],
-        })
+    it('refuses an uploaded archive piece the same way', async () => {
+        const archive = { packageType: PackageType.ARCHIVE, pieceType: PieceType.CUSTOM, pieceName: '@acme/piece-x', pieceVersion: '1.0.0', platformId: 'p', archiveId: 'a' } as never
+        const error = await pieceInstaller(fakeLog, fakeApiClient)
+            .install({ pieces: [archive], includeFilters: false })
+            .catch((caught: Error) => caught)
+        expect((error as Error).message).toContain('not available yet')
+        expect(mockInstall).not.toHaveBeenCalled()
     })
 })

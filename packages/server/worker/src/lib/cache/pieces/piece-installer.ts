@@ -23,6 +23,10 @@ import { bunRunner } from '../code/bun-runner'
 
 const tracer = trace.getTracer('piece-installer')
 
+// Pieces run in the worker's own process next to its secrets, so only the ones shipped with Veritly
+// (AP_DEV_PIECES) run. Installing any other piece would fetch and run code nobody reviewed.
+export const PIECES_UNAVAILABLE = 'This piece is not available yet. Only the pieces shipped with Veritly can run.'
+
 const usedPiecesMemoryCache: Record<string, boolean> = {}
 const relativePiecePath = (piece: PiecePackage) => join('./', 'pieces', `${piece.pieceName}-${piece.pieceVersion}`)
 const piecePath = (rootWorkspace: string, piece: PiecePackage) => join(rootWorkspace, 'pieces', `${piece.pieceName}-${piece.pieceVersion}`)
@@ -55,6 +59,10 @@ function getCustomPiecesPath(platformId: string): string {
 async function installPieces(rootWorkspace: string, pieces: PiecePackage[], includeFilters: boolean, log: Logger, apiClient: WorkerToApiContract): Promise<void> {
     const devPieces = workerSettings.getSettings().DEV_PIECES
     const nonDevPieces = pieces.filter(piece => !devPieces.includes(getPieceNameFromAlias(piece.pieceName)))
+    if (!isEmpty(nonDevPieces)) {
+        log.warn({ pieces: nonDevPieces.map(piece => piece.pieceName) }, '[pieceInstaller] Refusing to install pieces that are not shipped')
+        throw new Error(`${PIECES_UNAVAILABLE} (${nonDevPieces.map(piece => piece.pieceName).join(', ')})`)
+    }
     const { piecesToInstall } = await partitionPiecesToInstall(rootWorkspace, nonDevPieces)
 
     if (isEmpty(piecesToInstall)) {

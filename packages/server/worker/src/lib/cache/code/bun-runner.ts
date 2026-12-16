@@ -30,23 +30,6 @@ export const bunRunner = (log: Logger) => ({
         }
         return data
     },
-    async build({ path, entryFile, outputFile }: BuildParams): Promise<CommandOutput> {
-        const args = [
-            entryFile,
-            '--bundle',
-            '--platform=node',
-            '--format=cjs',
-            `--outfile=${outputFile}`,
-        ]
-        log.debug({ path, entryFile, outputFile, args }, '[bunRunner#build]')
-        return spawnWithKill({
-            cmd: 'esbuild',
-            args,
-            options: { cwd: path },
-            printOutput: false,
-            timeoutMs: apDayjsDuration(5, 'minutes').asMilliseconds(),
-        })
-    },
 })
 
 function sanitizeFilterPath(filterPath: string): string {
@@ -60,10 +43,4 @@ function sanitizeFilterPath(filterPath: string): string {
 type InstallParams = {
     path: string
     filtersPath: string[]
-}
-
-type BuildParams = {
-    path: string
-    entryFile: string
-    outputFile: string
 }
