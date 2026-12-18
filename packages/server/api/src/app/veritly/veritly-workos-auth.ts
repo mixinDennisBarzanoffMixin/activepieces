@@ -13,8 +13,8 @@ import { validToken } from './veritly-token'
 
 export async function verifyWorkos(request: HeaderRequest, project: string) {
     const values = headers(request, 'authorization')
-    const token = values.length === 1 ? bearer(values[0]!) : undefined
-    if (!token) throw new WorkosAuthError('WorkOS bearer token is required')
+    const token = values.length === 1 && values[0] ? bearer(values[0]) : undefined
+    if (!token) throw new WorkosAuthError('WorkOS bearer token is required', 401)
     return { token, access: await projectAccess({ token, project }) }
 }
 
@@ -36,17 +36,26 @@ export async function projectAccess(input: AccessInput): Promise<ProjectAccess> 
             transformResponse: [(value: unknown) => value],
             validateStatus: () => true,
         },
-    )
-    const body = text(res.data)
-    if (res.status !== 200) {
-        const err = decodeServerRouteError('project_access', res.status, body)
-        throw new WorkosAuthError(message(err), status(res.status), err)
+    ).catch((cause: unknown) => {
+        throw unavailable(cause)
+    })
+
+    try {
+        const body = text(res.data)
+        if (res.status !== 200) {
+            const err = decodeServerRouteError('project_access', res.status, body)
+            throw new WorkosAuthError(`project authorization failed with ${err.code}`, status(res.status), err)
+        }
+        const access = decodeRouteResponse('server', 'project_access', res.status, body)
+        if (access.project_id !== input.project) {
+            throw new WorkosAuthError('project authorization response is invalid', 503)
+        }
+        return access
     }
-    const access = decodeRouteResponse('server', 'project_access', res.status, body)
-    if (access.project_id !== input.project) {
-        throw new WorkosAuthError('project authorization response is invalid', 503)
+    catch (cause) {
+        if (cause instanceof WorkosAuthError) throw cause
+        throw unavailable(cause)
     }
-    return access
 }
 
 function bearer(value: string) {
@@ -73,8 +82,8 @@ function status(value: number) {
     return 503
 }
 
-function message(error: RouteErrorFor<'server', 'project_access'>) {
-    return `project authorization failed with ${error.code}`
+export function unavailable(cause: unknown) {
+    return new WorkosAuthError('Project authorization is temporarily unavailable', 503, undefined, { cause })
 }
 
 function text(value: unknown) {
@@ -86,10 +95,11 @@ function text(value: unknown) {
 export class WorkosAuthError extends Error {
     constructor(
         message: string,
-        public readonly statusCode = 401,
+        public readonly statusCode: number,
         public readonly route?: RouteErrorFor<'server', 'project_access'>,
+        options?: ErrorOptions,
     ) {
-        super(message)
+        super(message, options)
     }
 }
 
