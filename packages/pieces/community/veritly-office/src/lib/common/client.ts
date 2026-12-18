@@ -76,9 +76,12 @@ async function send<Name extends OfficeRouteName>(input: Wire & { route: Name })
   return decodeRouteResponse('office', input.route, res.status, await res.text());
 }
 
+/** One Office worker call (a workbook or document step). */
+export const DEADLINE = 30_000;
+
 async function request(input: Wire) {
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 5_000);
+  const timer = setTimeout(() => ctrl.abort(), DEADLINE);
   const headers: Record<string, string> = { authorization: `Bearer ${input.server.token}` };
   if (input.step && input.slot) {
     headers['x-veritly-step'] = input.step;

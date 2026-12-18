@@ -6,7 +6,10 @@ import { workerSocket } from './lib/worker-socket'
 ssrfGuard.install()
 
 const SANDBOX_ID = process.env.SANDBOX_ID
-process.title = `sandbox-${SANDBOX_ID}`
+// A local debugger finds the engine by its executable and inspector arguments.
+if (!process.execArgv.some(arg => arg.startsWith('--inspect-port=127.0.0.1:'))) {
+    process.title = `sandbox-${SANDBOX_ID}`
+}
 
 if (!isNil(SANDBOX_ID)) {
     workerSocket.init(SANDBOX_ID)

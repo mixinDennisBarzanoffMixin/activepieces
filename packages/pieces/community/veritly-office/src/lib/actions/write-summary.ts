@@ -1,5 +1,6 @@
 import { createAction, Property } from '@activepieces/pieces-framework'
 import { decodeRouteResponse } from '@veritly/contracts/client'
+import { workflowDeadline } from '@veritly/contracts/workflow'
 
 export const summary = createAction({
     name: 'write_summary',
@@ -18,7 +19,8 @@ export const summary = createAction({
     },
     async run(ctx) {
         const ctrl = new AbortController()
-        const timer = setTimeout(() => ctrl.abort(), 5000)
+        const timeout = workflowDeadline('workflow_sheet', 'piece')
+        const timer = setTimeout(() => ctrl.abort(), timeout)
         const res = await fetch(new URL('v1/veritly/worker/sheets', ctx.server.apiUrl.endsWith('/') ? ctx.server.apiUrl : `${ctx.server.apiUrl}/`), {
             method: 'POST', redirect: 'error', signal: ctrl.signal,
             headers: { authorization: `Bearer ${ctx.server.token}`, 'content-type': 'application/json' },
