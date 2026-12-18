@@ -17,39 +17,34 @@ import * as identities from './identity'
 import { membership } from './membership'
 import { HeaderRequest, headers } from './veritly-header'
 import { isWorkosToken } from './veritly-token'
-import { projectAccess, verifyWorkos, WorkosAuthError } from './veritly-workos-auth'
+import { projectAccess, unavailable, verifyWorkos, WorkosAuthError } from './veritly-workos-auth'
+
+async function user(request: HeaderRequest) {
+    const values = headers(request, 'x-veritly-project-id')
+    const project = values.length === 1 ? values[0] : undefined
+    if (!project || !/^project_[A-Za-z0-9_.-]+$/.test(project) || project.length > 128) {
+        throw new WorkosAuthError('x-veritly-project-id is invalid', 400)
+    }
+    const auth = await verifyWorkos(request, project)
+    if (auth.access.principal.kind !== 'user') {
+        throw new WorkosAuthError('machine principals cannot open an Activepieces user session', 403)
+    }
+    return {
+        id: auth.access.principal.id,
+        tenantId: auth.access.tenant_id,
+        projectId: auth.access.project_id,
+        role: auth.access.role,
+        token: auth.token,
+    }
+}
 
 export async function resolveVeritlySession(params: ResolveSessionParams) {
     try {
-        const values = headers(params.request, 'x-veritly-project-id')
-        const project = values.length === 1 ? values[0]! : ''
-        if (!/^project_[A-Za-z0-9_.-]+$/.test(project) || project.length > 128) {
-            throw new WorkosAuthError('x-veritly-project-id is invalid', 400)
-        }
-        const auth = await verifyWorkos(params.request, project)
-        if (auth.access.principal.kind !== 'user') {
-            throw new WorkosAuthError(
-                'machine principals cannot open an Activepieces user session',
-                403,
-            )
-        }
-        return {
-            ok: true as const,
-            user: {
-                id: auth.access.principal.id,
-                tenantId: auth.access.tenant_id,
-                projectId: auth.access.project_id,
-                role: auth.access.role,
-                token: auth.token,
-            },
-        }
+        return { ok: true as const, user: await user(params.request) }
     }
     catch (err) {
-        const auth =
-      err instanceof WorkosAuthError
-          ? err
-          : new WorkosAuthError('WorkOS authorization failed', 503)
-        if (params.reply && params.setStatus !== false) {
+        const auth = err instanceof WorkosAuthError ? err : unavailable(err)
+        if (params.reply) {
             void params.reply.status(auth.statusCode)
         }
         return { ok: false as const, body: { error: auth.message } }
@@ -58,26 +53,21 @@ export async function resolveVeritlySession(params: ResolveSessionParams) {
 
 export async function resolveVeritlyPrincipal({
     request,
-    reply,
     log,
 }: ResolvePrincipalParams): Promise<UserPrincipal | undefined> {
     const values = headers(request, 'authorization')
     if (values.length === 0) return
-    if (values.length !== 1)
-        throw new WorkosAuthError('authorization header is invalid')
-    const auth = values[0]!
+    if (values.length !== 1 || !values[0]) {
+        throw new WorkosAuthError('authorization header is invalid', 401)
+    }
+    const auth = values[0]
     if (!auth.startsWith('Bearer ') || !isWorkosToken(auth.slice(7))) return
-    const session = await resolveVeritlySession({
-        request,
-        reply,
-        setStatus: false,
-    })
-    if (!session.ok) throw new WorkosAuthError(session.body.error)
+    const session = await user(request)
 
     const ctx = await getVeritlyContext({
         log,
-        user: session.user,
-        veritlyProjectId: session.user.projectId,
+        user: session,
+        veritlyProjectId: session.projectId,
     })
 
     return authority.bind({
@@ -87,7 +77,7 @@ export async function resolveVeritlyPrincipal({
             id: ctx.platformId,
         },
         tokenVersion: ctx.identity.tokenVersion,
-    }, ctx.project.id, session.user.id)
+    }, ctx.project.id, session.id)
 }
 
 export async function getVeritlySessionResponse({
@@ -237,7 +227,6 @@ function role(value: ProjectRole) {
 type ResolveSessionParams = {
     request: HeaderRequest
     reply?: FastifyReply
-    setStatus?: boolean
 }
 
 type ResolvePrincipalParams = ResolveSessionParams & {

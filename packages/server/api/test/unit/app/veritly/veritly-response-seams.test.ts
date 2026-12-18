@@ -127,8 +127,38 @@ describe('Veritly upstream response seams', () => {
         })
         for (const value of duplicates(body, 'project_id')) {
             mocks.get.mockResolvedValue(wire(200, value))
-            await expect(projectAccess({ token: 'token', project: 'project_123456' })).rejects.toBeInstanceOf(SyntaxError)
+            await expect(projectAccess({ token: 'token', project: 'project_123456' })).rejects.toMatchObject({
+                statusCode: 503,
+                cause: expect.any(SyntaxError),
+            })
         }
+    })
+
+    it('reports a plain-text gateway refusal as an unavailable project authorization service', async () => {
+        mocks.get.mockResolvedValue(wire(503, 'upstream connect error or disconnect/reset before headers'))
+        await expect(projectAccess({ token: 'token', project: 'project_123456' })).rejects.toMatchObject({
+            statusCode: 503,
+            message: 'Project authorization is temporarily unavailable',
+            cause: expect.any(Error),
+        })
+    })
+
+    it('keeps the transport cause when the project authorization service cannot be reached', async () => {
+        const cause = new Error('connection reset')
+        mocks.get.mockRejectedValue(cause)
+        await expect(projectAccess({ token: 'token', project: 'project_123456' })).rejects.toMatchObject({
+            statusCode: 503,
+            cause,
+        })
+    })
+
+    it('keeps a contract-defined authentication rejection unauthorized', async () => {
+        const route = { code: 'authentication_invalid', request: '9a3627f3-52cf-418f-8a3c-f1b105be0dc5' }
+        mocks.get.mockResolvedValue(wire(401, JSON.stringify(route)))
+        await expect(projectAccess({ token: 'token', project: 'project_123456' })).rejects.toMatchObject({
+            statusCode: 401,
+            route,
+        })
     })
 
     it('requires an empty 204 before confirming cleanup', async () => {
