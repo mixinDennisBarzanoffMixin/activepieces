@@ -29,7 +29,7 @@ class DataClient {
 
   private async request<Name extends DataRouteName>(input: Call<Name>) {
     const ctrl = new AbortController()
-    const timer = setTimeout(() => ctrl.abort(), 5_000)
+    const timer = setTimeout(() => ctrl.abort(), READ_DEADLINE)
     const res = await fetch(url(this.server.apiUrl, input.path), {
       method: 'GET',
       redirect: 'error',
@@ -55,6 +55,9 @@ function url(base: string, path: string) {
 }
 
 export const data = { create: (server: ServerContext, step: string, slot: string) => new DataClient(server, step, slot) }
+
+/** One read of a job's state. */
+export const READ_DEADLINE = 30_000
 
 export class DataClientError<Name extends DataRouteName = DataRouteName> extends Error {
   readonly response: { status: number }

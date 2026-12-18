@@ -1,6 +1,9 @@
 import { createAction, Property } from '@activepieces/pieces-framework'
 import { decodeRouteResponse } from '@veritly/contracts/client'
 
+/** The whole write: the AI answer is read, the Office session opened, the cell staged and the workbook saved. */
+export const WRITE_DEADLINE = 60_000
+
 export const summary = createAction({
     name: 'write_summary',
     displayName: 'Write AI Result to Sheet',
@@ -18,7 +21,7 @@ export const summary = createAction({
     },
     async run(ctx) {
         const ctrl = new AbortController()
-        const timer = setTimeout(() => ctrl.abort(), 5000)
+        const timer = setTimeout(() => ctrl.abort(), WRITE_DEADLINE)
         const res = await fetch(new URL('v1/veritly/worker/sheets', ctx.server.apiUrl.endsWith('/') ? ctx.server.apiUrl : `${ctx.server.apiUrl}/`), {
             method: 'POST', redirect: 'error', signal: ctrl.signal,
             headers: { authorization: `Bearer ${ctx.server.token}`, 'content-type': 'application/json' },

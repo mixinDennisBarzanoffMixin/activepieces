@@ -4,6 +4,9 @@ import type { WorkflowAgentCommand } from '@veritly/contracts'
 import { ExecutionType } from '@activepieces/shared'
 import { z } from 'zod'
 
+/** Each control call (start, read, answer, cancel). The first one starts the AI chat, which on a cold server takes longer than a read. */
+export const CALL_DEADLINE = 60_000
+
 export const agent = createAction({
     name: 'ai_agent',
     displayName: 'AI Agent',
@@ -17,7 +20,7 @@ export const agent = createAction({
     async run(ctx) {
         const call = async (command: WorkflowAgentCommand) => {
             const ctrl = new AbortController()
-            const timer = setTimeout(() => ctrl.abort(), 5000)
+            const timer = setTimeout(() => ctrl.abort(), CALL_DEADLINE)
             const res = await fetch(new URL('v1/veritly/worker/agents', ctx.server.apiUrl.endsWith('/') ? ctx.server.apiUrl : `${ctx.server.apiUrl}/`), {
                 method: 'POST', redirect: 'error', signal: ctrl.signal,
                 headers: { authorization: `Bearer ${ctx.server.token}`, 'content-type': 'application/json' },
