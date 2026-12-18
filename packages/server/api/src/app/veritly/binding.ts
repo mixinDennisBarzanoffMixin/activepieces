@@ -3,6 +3,7 @@ import { sign } from './office/removal'
 import { safeHttp } from '@activepieces/server-utils'
 import { FlowExpiries, WorkflowActivityCommand, WorkflowAgentCommand, WorkflowOperation, WorkflowDoc, WorkflowQuery, WorkflowSheet } from '@veritly/contracts'
 import { decodeRouteResponse, routes } from '@veritly/contracts/client'
+import { workflowDeadline } from '@veritly/contracts/workflow'
 import { FastifyBaseLogger } from 'fastify'
 import { z } from 'zod'
 import { repoFactory } from '../core/db/repo-factory'
@@ -152,8 +153,10 @@ async function call(route: 'flow_notification' | 'flow_expiries' | 'workflow_bin
         method: route === 'workflow_revoke' ? 'DELETE' : 'POST',
         data: body,
         headers: { host: authority(), ...(token === undefined ? {} : { authorization: `Bearer ${token}`, 'x-veritly-project-id': project }) },
-        // These two run a background model query before answering.
-        timeout: route === 'workflow_activity' || route === 'workflow_threshold' || route === 'workflow_doc' ? 50000 : 5000,
+        // The worker still needs time to authorize the call before reaching the Server.
+        timeout: route === 'workflow_agent' || route === 'workflow_sheet'
+            ? workflowDeadline(route, 'proxy')
+            : routes[route].timeouts.response_total,
         maxRedirects: 0,
         maxBodyLength: route === 'flow_expiries' ? 64 * 1024 : route === 'workflow_agent' ? 32 * 1024 : 16 * 1024,
         maxContentLength: 32 * 1024,

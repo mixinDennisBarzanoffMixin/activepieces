@@ -1,11 +1,9 @@
 import { createAction, Property } from '@activepieces/pieces-framework'
 import { decodeRouteResponse } from '@veritly/contracts/client'
+import { workflowDeadline } from '@veritly/contracts/workflow'
 import type { WorkflowAgentCommand } from '@veritly/contracts'
 import { ExecutionType } from '@activepieces/shared'
 import { z } from 'zod'
-
-/** Each control call (start, read, answer, cancel). The first one starts the AI chat, which on a cold server takes longer than a read. */
-export const CALL_DEADLINE = 60_000
 
 export const agent = createAction({
     name: 'ai_agent',
@@ -20,7 +18,8 @@ export const agent = createAction({
     async run(ctx) {
         const call = async (command: WorkflowAgentCommand) => {
             const ctrl = new AbortController()
-            const timer = setTimeout(() => ctrl.abort(), CALL_DEADLINE)
+            const timeout = workflowDeadline('workflow_agent', 'piece')
+            const timer = setTimeout(() => ctrl.abort(), timeout)
             const res = await fetch(new URL('v1/veritly/worker/agents', ctx.server.apiUrl.endsWith('/') ? ctx.server.apiUrl : `${ctx.server.apiUrl}/`), {
                 method: 'POST', redirect: 'error', signal: ctrl.signal,
                 headers: { authorization: `Bearer ${ctx.server.token}`, 'content-type': 'application/json' },
@@ -41,7 +40,7 @@ export const agent = createAction({
             if (!resume.answer || !resume.question) throw new Error('The AI question answer is missing.')
             await call({ action: 'answer', id: task.id, question: resume.question, answer: resume.answer })
         }
-        const end = Date.now() + 300_000
+        const end = Date.now() + workflowDeadline('workflow_agent', 'server')
         const wait = async (): Promise<typeof task> => {
             const state = await call({ action: 'read', id: task.id })
             await ctx.output.update({ data: state })

@@ -1,5 +1,6 @@
 {
   "$schema": "https://turbo.build/schema.json",
+  "globalPassThroughEnv": ["AP_ENGINE_INSPECTOR_PORT"],
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
