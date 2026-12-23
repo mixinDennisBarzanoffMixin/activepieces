@@ -58,7 +58,8 @@ export const jobQueue = (log: FastifyBaseLogger) => ({
     async removeRepeatingJob({ flowVersionId }: { flowVersionId: ApId }): Promise<void> {
         const allQueues = [...dedicatedWorkersQueues.values()].filter(queue => !isNil(queue))
 
-        await Promise.allSettled(
+        // A rejected removal leaves the schedule firing, so it must fail the caller.
+        await Promise.all(
             allQueues.map(queue => queue.removeJobScheduler(flowVersionId)),
         )
 

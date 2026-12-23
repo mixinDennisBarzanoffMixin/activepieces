@@ -115,6 +115,41 @@ it('indexes a pending saved version synchronously before deletion can revoke its
     expect(sent).toEqual(['flush-version'])
 }, 5000)
 
+it('settles a save before its runner is replaced: waits for the send in flight, keeps a failed one', async () => {
+    const flow = 'settle'
+    await db.query(`INSERT INTO flow(id,metadata) VALUES('settle','{"veritly":{"path":"flows/Settle.auto"}}')`)
+    await db.query(`INSERT INTO veritly_flow_binding VALUES('settle')`)
+    await db.query(`INSERT INTO flow_version(id,"flowId","displayName",state,created,updated) VALUES('held','settle','Held','LOCKED',now(),now())`)
+    const log = pino({ enabled: false })
+    const down = new Delivery({ db: () => db, send: async () => {
+        throw new Error('Bridge unavailable') 
+    } })
+    await expect(down.settle(flow, log)).rejects.toThrow('Bridge unavailable')
+    expect(await db.query(`SELECT delivered FROM veritly_audit_delivery WHERE "flowId"='settle'`)).toEqual([{ delivered: null }])
+    const sent: string[] = []
+    const gate = Promise.withResolvers<void>()
+    const entered = Promise.withResolvers<void>()
+    const slow = new Delivery({ db: () => db, send: async (id, payload) => {
+        if (id !== flow) return
+        entered.resolve()
+        await gate.promise
+        sent.push(payload.run)
+    } })
+    const first = slow.settle(flow, log)
+    await entered.promise
+    let done = false
+    const second = slow.settle(flow, log).then(() => {
+        done = true 
+    })
+    // The second settle is really waiting on the first one's row lock.
+    await expect.poll(async () => db.query(`SELECT count(*)::int count FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'`), { timeout: 3000 }).toEqual([{ count: 1 }])
+    expect(done).toBe(false)
+    gate.resolve()
+    await Promise.all([first, second])
+    expect(sent).toEqual(['held'])
+    await db.transaction((tx) => beforeRotation({ tx, flow }))
+}, 5000)
+
 it('captures safe failure metadata in the run transaction before retries or later run changes', async () => {
     await db.query(`INSERT INTO flow_run VALUES('failure','flow','FAILED',now(),$1)`, [JSON.stringify({ displayName: 'Write to Sheet', http: 404, message: 'private provider body' })])
     await db.query(`UPDATE flow_run SET "failedStep"=NULL,status='SUCCEEDED' WHERE id='failure'`)
