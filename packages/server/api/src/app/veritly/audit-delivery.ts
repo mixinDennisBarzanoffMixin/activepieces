@@ -1,6 +1,7 @@
 import { ActivepiecesError, ErrorCode } from '@activepieces/shared'
 import type { FastifyBaseLogger } from 'fastify'
 import type { DataSource, EntityManager } from 'typeorm'
+import { context } from '../core/db/transaction'
 import type { Payload } from './notice'
 
 // Hold the binding lock through credential replacement. Audit inserts take a
@@ -72,9 +73,14 @@ export class Delivery {
         })
     }
 
+    // The send reads on this transaction's connection: asking the pool for another while holding one can exhaust it.
+    private send({ tx, flow, payload, log }: { tx: EntityManager, flow: string, payload: Payload, log: FastifyBaseLogger }) {
+        return context.run(tx, () => this.opts.send(flow, payload, log))
+    }
+
     private async deliver({ tx, flow, rows, log }: { tx: EntityManager, flow: string, rows: Queued[], log: FastifyBaseLogger }) {
         for (const row of rows) {
-            await this.opts.send(flow, row.payload, log)
+            await this.send({ tx, flow, payload: row.payload, log })
             await tx.query('UPDATE veritly_audit_delivery SET delivered=now() WHERE id=$1', [row.id])
         }
     }
@@ -87,7 +93,7 @@ export class Delivery {
                 )
                 const row = rows[0]
                 if (!row) return false
-                await this.opts.send(row.flowId, row.payload, log)
+                await this.send({ tx, flow: row.flowId, payload: row.payload, log })
                     .then(async () => {
                         await tx.query('UPDATE veritly_audit_delivery SET delivered=now() WHERE id=$1', [row.id]) 
                     })
