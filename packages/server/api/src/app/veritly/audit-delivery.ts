@@ -52,15 +52,31 @@ export class Delivery {
             )
             if (!active[0]) throw new Error('Project restore state is unavailable')
             if (active[0].active) throw new Error('Project restore is in progress')
-            const rows: { id: string, payload: Payload }[] = await tx.query(
+            const rows: Queued[] = await tx.query(
                 'SELECT id,payload FROM veritly_audit_delivery WHERE "flowId"=$1 AND delivered IS NULL AND payload->>\'state\' IN (\'saved\',\'restored\') ORDER BY id FOR UPDATE',
                 [flow],
             )
-            for (const row of rows) {
-                await this.opts.send(flow, row.payload, log)
-                await tx.query('UPDATE veritly_audit_delivery SET delivered=now() WHERE id=$1', [row.id])
-            }
+            await this.deliver({ tx, flow, rows, log })
         })
+    }
+
+    /** A save is over once its notices are sent, and they must go before the credential that sends them is replaced. */
+    async settle(flow: string, log: FastifyBaseLogger) {
+        await this.opts.db().transaction(async (tx) => {
+            // FOR UPDATE also waits for a notice the timer is sending right now.
+            const rows: Queued[] = await tx.query(
+                'SELECT id,payload FROM veritly_audit_delivery d WHERE "flowId"=$1 AND delivered IS NULL AND NOT EXISTS(SELECT 1 FROM veritly_project_restore r,jsonb_array_elements(r.items) s WHERE r.state IN (\'prepared\',\'committed\') AND s->>\'flow\'=d."flowId") ORDER BY id FOR UPDATE',
+                [flow],
+            )
+            await this.deliver({ tx, flow, rows, log })
+        })
+    }
+
+    private async deliver({ tx, flow, rows, log }: { tx: EntityManager, flow: string, rows: Queued[], log: FastifyBaseLogger }) {
+        for (const row of rows) {
+            await this.opts.send(flow, row.payload, log)
+            await tx.query('UPDATE veritly_audit_delivery SET delivered=now() WHERE id=$1', [row.id])
+        }
     }
 
     private async drain(log: FastifyBaseLogger) {
@@ -85,3 +101,5 @@ export class Delivery {
         }
     }
 }
+
+type Queued = { id: string, payload: Payload }

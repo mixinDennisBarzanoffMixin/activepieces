@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { distributedLock } from '../database/redis-connections'
 import { flowService } from '../flows/flow/flow.service'
 import { flowRunService } from '../flows/flow-run/flow-run-service'
+import { audit } from './audit'
 import { authority, denied } from './authority'
 import { binding } from './binding'
 import { connections } from './connections'
@@ -51,7 +52,10 @@ export async function save(request: FastifyRequest, version: FlowVersion, consen
     await membership(request.log).assert({ principal: request.principal, projectId: request.projectId, permission: Permission.WRITE_FLOW })
     await connections.assert({ version, project: request.projectId, platform: request.principal.platform.id, person: request.principal.id })
     if (consent) await consent()
-    if (!consent) await binding(request.log).consent(request, version.flowId, request.projectId, authority.scope(request.principal).person, true)
+    if (!consent) {
+        await audit.settle(version.flowId, request.log)
+        await binding(request.log).consent(request, version.flowId, request.projectId, authority.scope(request.principal).person, true)
+    }
     return authority.scope(request.principal).person
 }
 
