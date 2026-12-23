@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { ActivepiecesError, apId, EngineResponseStatus, ErrorCode, FlowRunStatus, RunEnvironment, WorkerJobType } from '@activepieces/shared'
 import { FastifyBaseLogger } from 'fastify'
 import { z } from 'zod'
+import { flowRepo } from '../flows/flow/flow.repo'
 import { flowService } from '../flows/flow/flow.service'
 import { flowRunRepo } from '../flows/flow-run/flow-run-service'
 import { runsMetadataQueue } from '../flows/flow-run/flow-runs-queue'
@@ -9,7 +10,7 @@ import { flowVersionService } from '../flows/flow-version/flow-version.service'
 import { projectRepo } from '../project/project-repo'
 import { engineResponseWatcher } from '../workers/engine-response-watcher'
 import { InterceptorResult, InterceptorVerdict, JobInterceptor } from '../workers/job-queue/job-interceptor'
-import { isUserInteractionJobData } from '../workers/job-queue/job-queue'
+import { isUserInteractionJobData, jobQueue } from '../workers/job-queue/job-queue'
 import { denied } from './authority'
 import { binding } from './binding'
 import { connections } from './connections'
@@ -58,6 +59,12 @@ export const dispatch: JobInterceptor = {
 
 // A refused job is always visible: its run fails, or a failed run is recorded for a trigger that had none yet.
 async function refuse({ log, job, version, message }: { log: FastifyBaseLogger, job: z.infer<typeof schema>, version: string | undefined, message: string }) {
+    // Deleting a project cascades to its flows, so a queued job can outlive both: it has no run to record.
+    if (!await flowRepo().existsBy({ id: job.flowId })) {
+        if (version) await jobQueue(log).removeRepeatingJob({ flowVersionId: version })
+        log.warn({ flowId: job.flowId, projectId: job.projectId, jobType: job.jobType }, '[veritlyDispatch] Flow job dropped: its flow no longer exists')
+        return
+    }
     log.warn({ flowId: job.flowId, projectId: job.projectId, jobType: job.jobType, reason: message }, '[veritlyDispatch] Flow job refused')
     const failedStep = { name: 'trigger', displayName: 'Runner authorization', message }
     const finishTime = new Date().toISOString()
