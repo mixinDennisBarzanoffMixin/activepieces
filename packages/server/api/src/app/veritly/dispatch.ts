@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto'
 import { ActivepiecesError, apId, EngineResponseStatus, ErrorCode, FlowRunStatus, RunEnvironment, WorkerJobType } from '@activepieces/shared'
 import { FastifyBaseLogger } from 'fastify'
+import { QueryFailedError } from 'typeorm'
 import { z } from 'zod'
 import { flowService } from '../flows/flow/flow.service'
 import { flowRunRepo } from '../flows/flow-run/flow-run-service'
 import { runsMetadataQueue } from '../flows/flow-run/flow-runs-queue'
-import { flowVersionRepo, flowVersionService } from '../flows/flow-version/flow-version.service'
+import { flowVersionService } from '../flows/flow-version/flow-version.service'
 import { projectRepo } from '../project/project-repo'
 import { engineResponseWatcher } from '../workers/engine-response-watcher'
 import { InterceptorResult, InterceptorVerdict, JobInterceptor } from '../workers/job-queue/job-interceptor'
@@ -58,12 +59,6 @@ export const dispatch: JobInterceptor = {
 
 // A refused job is always visible: its run fails, or a failed run is recorded for a trigger that had none yet.
 async function refuse({ log, job, version, message }: { log: FastifyBaseLogger, job: z.infer<typeof schema>, version: string | undefined, message: string }) {
-    // A queued job can outlive its flow or project. Deletion removes the versions first, and a run cannot be recorded without one.
-    if (version && !await flowVersionRepo().existsBy({ id: version })) {
-        await jobQueue(log).removeRepeatingJob({ flowVersionId: version })
-        log.warn({ flowId: job.flowId, projectId: job.projectId, jobType: job.jobType }, '[veritlyDispatch] Flow job dropped: its flow version no longer exists')
-        return
-    }
     log.warn({ flowId: job.flowId, projectId: job.projectId, jobType: job.jobType, reason: message }, '[veritlyDispatch] Flow job refused')
     const failedStep = { name: 'trigger', displayName: 'Runner authorization', message }
     const finishTime = new Date().toISOString()
@@ -76,7 +71,19 @@ async function refuse({ log, job, version, message }: { log: FastifyBaseLogger, 
         id: apId(), projectId: job.projectId, flowId: job.flowId, flowVersionId: version,
         environment: job.runEnvironment === RunEnvironment.TESTING ? RunEnvironment.TESTING : RunEnvironment.PRODUCTION,
         status: FlowRunStatus.FAILED, finishTime, failedStep, failParentOnFailure: true, tags: [], logsFileId: null, attempt: 1,
+    }).catch(async (err: unknown) => {
+        // The job outlived its project, flow or version, so there is nothing to record a run against.
+        if (!orphaned(err)) throw err
+        await jobQueue(log).removeRepeatingJob({ flowVersionId: version })
+        log.warn({ flowId: job.flowId, projectId: job.projectId, jobType: job.jobType }, '[veritlyDispatch] Flow job dropped: what it belongs to was deleted')
     })
+}
+
+// Every foreign key this insert can violate points at a parent of the run.
+function orphaned(err: unknown) {
+    if (!(err instanceof QueryFailedError)) return false
+    const cause: unknown = err.driverError
+    return typeof cause === 'object' && cause !== null && 'code' in cause && cause.code === '23503'
 }
 
 function reason(err: ActivepiecesError) {
