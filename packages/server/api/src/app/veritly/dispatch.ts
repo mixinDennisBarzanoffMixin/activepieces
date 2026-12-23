@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { ActivepiecesError, apId, EngineResponseStatus, ErrorCode, FlowRunStatus, RunEnvironment, WorkerJobType } from '@activepieces/shared'
 import { FastifyBaseLogger } from 'fastify'
+import { QueryFailedError } from 'typeorm'
 import { z } from 'zod'
 import { flowService } from '../flows/flow/flow.service'
 import { flowRunRepo } from '../flows/flow-run/flow-run-service'
@@ -9,7 +10,7 @@ import { flowVersionService } from '../flows/flow-version/flow-version.service'
 import { projectRepo } from '../project/project-repo'
 import { engineResponseWatcher } from '../workers/engine-response-watcher'
 import { InterceptorResult, InterceptorVerdict, JobInterceptor } from '../workers/job-queue/job-interceptor'
-import { isUserInteractionJobData } from '../workers/job-queue/job-queue'
+import { isUserInteractionJobData, jobQueue } from '../workers/job-queue/job-queue'
 import { denied } from './authority'
 import { binding } from './binding'
 import { connections } from './connections'
@@ -70,7 +71,19 @@ async function refuse({ log, job, version, message }: { log: FastifyBaseLogger, 
         id: apId(), projectId: job.projectId, flowId: job.flowId, flowVersionId: version,
         environment: job.runEnvironment === RunEnvironment.TESTING ? RunEnvironment.TESTING : RunEnvironment.PRODUCTION,
         status: FlowRunStatus.FAILED, finishTime, failedStep, failParentOnFailure: true, tags: [], logsFileId: null, attempt: 1,
+    }).catch(async (err: unknown) => {
+        // The job outlived its project, flow or version, so there is nothing to record a run against.
+        if (!orphaned(err)) throw err
+        await jobQueue(log).removeRepeatingJob({ flowVersionId: version })
+        log.warn({ flowId: job.flowId, projectId: job.projectId, jobType: job.jobType }, '[veritlyDispatch] Flow job dropped: what it belongs to was deleted')
     })
+}
+
+// Every foreign key this insert can violate points at a parent of the run.
+function orphaned(err: unknown) {
+    if (!(err instanceof QueryFailedError)) return false
+    const cause: unknown = err.driverError
+    return typeof cause === 'object' && cause !== null && 'code' in cause && cause.code === '23503'
 }
 
 function reason(err: ActivepiecesError) {
