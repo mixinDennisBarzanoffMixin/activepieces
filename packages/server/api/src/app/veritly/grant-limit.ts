@@ -1,14 +1,15 @@
 import { randomUUID } from 'node:crypto'
 import { safeHttp } from '@activepieces/server-utils'
-import { tryCatch } from '@activepieces/shared'
 import { dataRoutes, decodeRouteResponse } from '@veritly/contracts/client'
 import { agents, endpoint } from './service-endpoint'
+import { unavailable } from './veritly-workos-auth'
 
 // A flow's steps name tables and columns, so a viewer a model grant limits gets none. The data service decides who is
-// limited, asked with the person's own credential; a person it cannot answer for counts as limited.
+// limited, asked with the person's own credential. When it cannot answer they get no flows either, as an outage.
 export async function limited({ token, project }: { token: string, project: string }): Promise<boolean> {
-    const { data, error } = await tryCatch(() => ask({ token, project }))
-    return error !== null || data
+    return ask({ token, project }).catch((cause: unknown) => {
+        throw unavailable(cause)
+    })
 }
 
 async function ask({ token, project }: { token: string, project: string }) {

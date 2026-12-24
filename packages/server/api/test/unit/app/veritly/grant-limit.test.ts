@@ -1,17 +1,12 @@
-import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 import { limited } from '../../../../src/app/veritly/grant-limit'
 
 describe('grant limit', () => {
-    const before = process.env.DATA_SERVER_URL
-    beforeAll(() => {
-        // A name that does not resolve: the data service cannot be asked.
-        process.env.DATA_SERVER_URL = 'http://data-api.absent.svc.cluster.local:8080'
-    })
-    afterAll(() => {
-        process.env.DATA_SERVER_URL = before
-    })
+    afterEach(() => vi.unstubAllEnvs())
 
-    test('counts a viewer as limited when the data service cannot answer', async () => {
-        expect(await limited({ token: 'none', project: 'project_absent' })).toBe(true)
+    test('refuses as unavailable when the data service cannot answer', async () => {
+        // A name that does not resolve.
+        vi.stubEnv('DATA_SERVER_URL', 'http://data-api.absent.svc.cluster.local:8080')
+        await expect(limited({ token: 'none', project: 'project_absent' })).rejects.toMatchObject({ statusCode: 503 })
     })
 })
