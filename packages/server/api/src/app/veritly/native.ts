@@ -217,7 +217,7 @@ class Client {
         if (!spec.responses.statuses.some((status) => status === response.status)) {
             const error = decodeDataRouteError(input.route, response.status, response.data)
             if (error.code === 'source_failed' && 'cause' in error && typeof error.cause === 'string') throw source(error.cause)
-            throw new Failure(error.code, response.status, `The data operation failed (${error.code}).`)
+            throw refusal(error.code, response.status)
         }
         return decodeRouteResponse('data', input.route, response.status, response.data)
     }
@@ -229,6 +229,22 @@ class Failure extends Error {
     }
 }
 
+// A failed run shows this sentence to the flow's author; the code stays on the error.
+const sentences: Record<string, string> = {
+    resource_not_found: 'What this step uses was not found. It may have been deleted. Choose it again in the step, then run the flow.',
+    resource_conflict: 'It changed since this step was set up. Choose it again in the step, then run the flow.',
+    resource_state_conflict: 'It cannot be used in its current state. Open it in Veritly, then run the flow again.',
+    request_invalid: 'The data service did not accept this step. Check its settings, then run the flow again.',
+    limit_exceeded: 'This step is over a data limit. Use less data, then run the flow again.',
+    dependency_unavailable: 'The data service is unavailable right now. Run the flow again in a moment.',
+}
+
+function refusal(code: string, status: number) {
+    const known = sentences[code]
+    if (known) return new Failure(code, status, known)
+    return new Failure(code, status, 'The data operation failed. Check the step and the flow owner\'s access, then run the flow again.')
+}
+
 function source(code: string) {
     if (code === 'authentication' || code === 'username_denied') return new Failure('authentication', 401, 'The source rejected its credentials.')
     if (code === 'denied') return new Failure('denied', 403, 'The source denied access.')
@@ -236,7 +252,7 @@ function source(code: string) {
     if (code === 'tls') return new Failure('tls', 502, 'The source TLS certificate could not be verified.')
     if (code === 'network') return new Failure('network', 502, 'The source could not be reached.')
     if (code === 'warehouse_unavailable') return new Failure('warehouse', 503, 'The source warehouse is unavailable.')
-    return new Failure(code, 502, `The source failed (${code}).`)
+    return new Failure(code, 502, 'The data source did not answer. Check the connection, then run the flow again.')
 }
 
 async function create(ctx: Scope) {
