@@ -13,11 +13,18 @@ import { distributedLock } from '../database/redis-connections'
 import { projectService } from '../project/project-service'
 import { userService } from '../user/user-service'
 import { authority } from './authority'
+import { limited } from './grant-limit'
 import * as identities from './identity'
 import { membership } from './membership'
 import { HeaderRequest, headers } from './veritly-header'
 import { isWorkosToken } from './veritly-token'
 import { projectAccess, unavailable, verifyWorkos, WorkosAuthError } from './veritly-workos-auth'
+
+class FlowsWithheld extends WorkosAuthError {
+    constructor() {
+        super('Your data access in this project is limited, so its flows are not shown.', 403)
+    }
+}
 
 async function user(request: HeaderRequest) {
     const values = headers(request, 'x-veritly-project-id')
@@ -28,6 +35,10 @@ async function user(request: HeaderRequest) {
     const auth = await verifyWorkos(request, project)
     if (auth.access.principal.kind !== 'user') {
         throw new WorkosAuthError('machine principals cannot open an Activepieces user session', 403)
+    }
+    // Only a viewer can be limited: the data service never limits someone who may write.
+    if (auth.access.role === 'viewer' && await limited({ token: auth.token, project })) {
+        throw new FlowsWithheld()
     }
     return {
         id: auth.access.principal.id,
@@ -47,7 +58,7 @@ export async function resolveVeritlySession(params: ResolveSessionParams) {
         if (params.reply) {
             void params.reply.status(auth.statusCode)
         }
-        return { ok: false as const, body: { error: auth.message } }
+        return { ok: false as const, body: { error: auth.message }, withheld: auth instanceof FlowsWithheld }
     }
 }
 

@@ -21,7 +21,7 @@ import { writer } from './veritly-writer'
 
 const ErrorResponse = z.object({ error: z.string() })
 const Automation = z.object({ path: z.string(), flowId: z.string(), displayName: z.string() })
-const Automations = z.object({ automations: z.array(Automation.extend({ editable: z.boolean() })) })
+const Automations = z.object({ automations: z.array(Automation.extend({ editable: z.boolean() })), withheld: z.boolean() })
 async function listing(input: { project: string, log: Parameters<typeof flowService>[0], cursor?: string }): Promise<PopulatedFlow[]> {
     const page = await flowService(input.log).list({ projectIds: [input.project], versionState: FlowVersionState.DRAFT, includeTriggerSource: false, limit: 100, cursorRequest: input.cursor })
     return [...page.data, ...(page.next ? await listing({ ...input, cursor: page.next }) : [])]
@@ -75,7 +75,10 @@ export const veritlyAutomationController: FastifyPluginAsyncZod = async (app) =>
         },
     }, async (request, reply) => {
         const session = await resolveVeritlySession({ request, reply })
-        if (!session.ok) return reply.send(session.body)
+        if (!session.ok) {
+            if (session.withheld) return reply.status(StatusCodes.OK).send({ automations: [], withheld: true })
+            return reply.send(session.body)
+        }
 
         const veritlyProjectId = session.user.projectId
 
@@ -99,7 +102,7 @@ export const veritlyAutomationController: FastifyPluginAsyncZod = async (app) =>
             })
             .filter((item): item is z.infer<typeof Automation> & { editable: boolean } => Boolean(item))
 
-        return { automations }
+        return { automations, withheld: false }
     })
 
     app.post('/automations', {
