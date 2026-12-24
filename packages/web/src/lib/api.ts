@@ -120,7 +120,7 @@ function explain(error: AxiosError) {
       'The server could not finish this. Try again, and reload the page if it keeps failing.',
     );
   return t(
-    'The server did not accept this. Check the step settings and try again.',
+    'The server did not accept this. Check what you entered and try again.',
   );
 }
 

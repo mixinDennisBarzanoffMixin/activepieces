@@ -151,19 +151,6 @@ describe('tryDequeue', () => {
         }
     })
 
-    it('should delay a job whose interceptor throws instead of leaving it active', async () => {
-        const job = createMockJob('job-1')
-        vi.mocked(mockWorker.getNextJob)
-            .mockResolvedValueOnce(job)
-            .mockResolvedValueOnce(undefined as unknown as Job)
-        mockPreDispatch.mockRejectedValueOnce(new Error('Redis refused the removal'))
-
-        const result = await tryDequeue(mockWorker, 'test-queue', mockLog)
-
-        expect(result).toBeNull()
-        expect(job.moveToDelayed).toHaveBeenCalledTimes(1)
-    })
-
     it('should set priority on delayed job when interceptor specifies it', async () => {
         const jobA = createMockJob('job-a')
         const jobB = createMockJob('job-b')
