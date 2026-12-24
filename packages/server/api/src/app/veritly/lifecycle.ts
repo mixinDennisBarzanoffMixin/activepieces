@@ -49,6 +49,10 @@ export const lifecycle: FastifyPluginAsyncZod = async (app) => {
                     if (flow.operationStatus === FlowOperationStatus.NONE) {
                         await flowService(request.log).delete({ id: flow.id, projectId: project.id })
                     }
+                    // A deletion job that used up its attempts leaves the flow here for good; asking again retries it.
+                    if (flow.operationStatus === FlowOperationStatus.DELETING) {
+                        await flowService(request.log).addDeleteFlowJob(flow)
+                    }
                 }
                 if (flows.length > 0) return { complete: false }
                 await databaseConnection().transaction(async (tx) => {
