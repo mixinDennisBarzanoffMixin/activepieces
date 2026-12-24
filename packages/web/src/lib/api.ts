@@ -6,7 +6,9 @@ import axios, {
   HttpStatusCode,
   isAxiosError,
 } from 'axios';
+import { t } from 'i18next';
 import qs from 'qs';
+import { z } from 'zod';
 
 import { authenticationSession } from '@/lib/authentication-session';
 export const isRunningCloudInDevMode = import.meta.env.MODE === 'cloud';
@@ -72,6 +74,56 @@ function globalErrorHandler(error: AxiosError) {
   }
 }
 
+// The server wrote these messages for the person reading them.
+const written = z.object({
+  code: z.enum([
+    ErrorCode.AUTHORIZATION,
+    ErrorCode.FLOW_OPERATION_INVALID,
+    ErrorCode.FLOW_OPERATION_IN_PROGRESS,
+  ]),
+  params: z.object({ message: z.string().min(1) }),
+});
+
+// Every caller shows `error.message`, so say here what happened and what to do.
+function explain(error: AxiosError) {
+  const body = written.safeParse(error.response?.data);
+  if (body.success) return body.data.params.message;
+  const status = error.response?.status;
+  if (isNil(status))
+    return t('Could not reach the server. Check your connection and try again.');
+  if (status === HttpStatusCode.Unauthorized)
+    return t('Your session has ended. Reload the page and try again.');
+  if (status === HttpStatusCode.PaymentRequired)
+    return t(
+      'Your plan does not allow this. Ask a workspace admin to change the plan.',
+    );
+  if (status === HttpStatusCode.Forbidden)
+    return t(
+      'You do not have permission to do this. Ask a workspace admin for edit access.',
+    );
+  if (status === HttpStatusCode.NotFound)
+    return t(
+      'This no longer exists. Reload the page to see what is there now.',
+    );
+  if (status === HttpStatusCode.PayloadTooLarge)
+    return t('This is too large to send. Use less data and try again.');
+  if (status === HttpStatusCode.TooManyRequests)
+    return t('Too many requests. Wait a minute and try again.');
+  if (
+    status === HttpStatusCode.BadGateway ||
+    status === HttpStatusCode.ServiceUnavailable ||
+    status === HttpStatusCode.GatewayTimeout
+  )
+    return t('The server is not answering. Wait a minute and try again.');
+  if (status >= HttpStatusCode.InternalServerError)
+    return t(
+      'The server could not finish this. Try again, and reload the page if it keeps failing.',
+    );
+  return t(
+    'The server did not accept this. Check the step settings and try again.',
+  );
+}
+
 function request<TResponse>(
   url: string,
   config: AxiosRequestConfig = {},
@@ -113,6 +165,8 @@ function request<TResponse>(
       ) {
         globalErrorHandler(error);
       }
+      if (isAxiosError(error) && !axios.isCancel(error))
+        error.message = explain(error);
       throw error;
     });
 }

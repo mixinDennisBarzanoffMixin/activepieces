@@ -14,7 +14,7 @@ const schema = z.object({
 }).passthrough()
 
 function denied(): never {
-    throw new ActivepiecesError({ code: ErrorCode.AUTHORIZATION, params: { message: 'Project access is denied' } })
+    throw new ActivepiecesError({ code: ErrorCode.AUTHORIZATION, params: { message: 'You do not have access to this workspace. Ask a workspace admin to share it with you.' } })
 }
 
 async function role(input: { projectId: string, userId: string }) {

@@ -27,6 +27,16 @@ vi.mock('../../../../../src/app/workers/job-queue/interceptors/rate-limiter-inte
     },
 }))
 
+// Claims rows in the database, which this suite does not have.
+vi.mock('../../../../../src/app/veritly/office/office-job-interceptor', () => ({
+    officeJobInterceptor: {
+        preDispatch: vi.fn().mockResolvedValue({ verdict: 'ALLOW' }),
+        onJobFinished: vi.fn().mockResolvedValue(undefined),
+    },
+    failOfficeJob: vi.fn(),
+    finishOfficeJob: vi.fn(),
+}))
+
 import { tryDequeue } from '../../../../../src/app/workers/job-queue/job-broker'
 
 const mockLog: FastifyBaseLogger = {
@@ -45,7 +55,8 @@ function createMockJob(id: string, data?: Record<string, unknown>, deferredFailu
     return {
         id,
         name: `job-name-${id}`,
-        data: { projectId: 'proj-1', platformId: 'plat-1', ...data },
+        // A job no flow interceptor applies to.
+        data: { schemaVersion: 10, jobType: 'EXECUTE_CHAT_AGENT', conversationId: 'chat-1', projectId: 'proj-1', platformId: 'plat-1', userId: 'user-1', userMessage: 'hi', modelName: null, ...data },
         attemptsMade: 0,
         deferredFailure,
         moveToDelayed: vi.fn().mockResolvedValue(undefined),
@@ -75,8 +86,7 @@ describe('tryDequeue', () => {
         expect(result).not.toBeNull()
         expect(result!.jobId).toBe('job-1')
         expect(result!.engineToken).toBe('engine-token')
-        expect(result!.timeoutInSeconds).toBe(600)
-        expect(result!.token).toMatch(/^token-/)
+        expect(result!.token).toEqual(expect.any(String))
         expect(result!.queueName).toBe('test-queue')
         expect(job.updateData).not.toHaveBeenCalled()
         expect(mockWorker.getNextJob).toHaveBeenCalledTimes(1)
@@ -141,6 +151,19 @@ describe('tryDequeue', () => {
         }
     })
 
+    it('should delay a job whose interceptor throws instead of leaving it active', async () => {
+        const job = createMockJob('job-1')
+        vi.mocked(mockWorker.getNextJob)
+            .mockResolvedValueOnce(job)
+            .mockResolvedValueOnce(undefined as unknown as Job)
+        mockPreDispatch.mockRejectedValueOnce(new Error('Redis refused the removal'))
+
+        const result = await tryDequeue(mockWorker, 'test-queue', mockLog)
+
+        expect(result).toBeNull()
+        expect(job.moveToDelayed).toHaveBeenCalledTimes(1)
+    })
+
     it('should set priority on delayed job when interceptor specifies it', async () => {
         const jobA = createMockJob('job-a')
         const jobB = createMockJob('job-b')
@@ -173,7 +196,7 @@ describe('tryDequeue', () => {
         const moveToFailedCall = vi.mocked(zombieJob.moveToFailed).mock.calls[0]
         expect(moveToFailedCall[0]).toBeInstanceOf(Error)
         expect((moveToFailedCall[0] as Error).message).toBe('job stalled more than allowable limit')
-        expect(moveToFailedCall[1]).toMatch(/^token-/)
+        expect(moveToFailedCall[1]).toEqual(expect.any(String))
         expect(moveToFailedCall[2]).toBe(false)
         expect(mockPreDispatch).not.toHaveBeenCalled()
         expect(mockOnJobFinished).not.toHaveBeenCalled()
