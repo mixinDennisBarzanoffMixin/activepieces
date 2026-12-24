@@ -3,7 +3,7 @@ import { fork } from 'child_process'
 import { SandboxProcessMaker } from './types'
 
 export function simpleProcess(enginePath: string, codeDirectory: string): SandboxProcessMaker {
-    const port = process.env.AP_ENVIRONMENT === ApEnvironment.DEVELOPMENT ? process.env.AP_ENGINE_INSPECTOR_PORT : undefined
+    const port = process.env['AP_ENVIRONMENT'] === ApEnvironment.DEVELOPMENT ? process.env['AP_ENGINE_INSPECTOR_PORT'] : undefined
     return {
         create: async (params) => {
             return fork(enginePath, [], {
