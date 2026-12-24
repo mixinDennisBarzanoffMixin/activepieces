@@ -90,7 +90,9 @@ function explain(error: AxiosError) {
   if (body.success) return body.data.params.message;
   const status = error.response?.status;
   if (isNil(status))
-    return t('Could not reach the server. Check your connection and try again.');
+    return t(
+      'Could not reach the server. Check your connection and try again.',
+    );
   if (status === HttpStatusCode.Unauthorized)
     return t('Your session has ended. Reload the page and try again.');
   if (status === HttpStatusCode.PaymentRequired)
