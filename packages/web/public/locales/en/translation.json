@@ -1929,5 +1929,16 @@
   "1 min ago": "1 min ago",
   "{count} mins ago": "{count} mins ago",
   "1 hour ago": "1 hour ago",
-  "{count} hours ago": "{count} hours ago"
+  "{count} hours ago": "{count} hours ago",
+  "Could not reach the server. Check your connection and try again.": "Could not reach the server. Check your connection and try again.",
+  "Your session has ended. Reload the page and try again.": "Your session has ended. Reload the page and try again.",
+  "Your plan does not allow this. Ask a workspace admin to change the plan.": "Your plan does not allow this. Ask a workspace admin to change the plan.",
+  "You do not have permission to do this. Ask a workspace admin for edit access.": "You do not have permission to do this. Ask a workspace admin for edit access.",
+  "This no longer exists. Reload the page to see what is there now.": "This no longer exists. Reload the page to see what is there now.",
+  "This is too large to send. Use less data and try again.": "This is too large to send. Use less data and try again.",
+  "Too many requests. Wait a minute and try again.": "Too many requests. Wait a minute and try again.",
+  "The server is not answering. Wait a minute and try again.": "The server is not answering. Wait a minute and try again.",
+  "The server could not finish this. Try again, and reload the page if it keeps failing.": "The server could not finish this. Try again, and reload the page if it keeps failing.",
+  "The server did not accept this. Check what you entered and try again.": "The server did not accept this. Check what you entered and try again.",
+  "Your last change is not saved.": "Your last change is not saved."
 }

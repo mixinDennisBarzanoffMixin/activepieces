@@ -15,15 +15,17 @@ import { QueueName } from '../job'
 import { jobMigrations } from '../migrations/job-data-migrations'
 import { rateLimiterInterceptor } from './interceptors/rate-limiter-interceptor'
 import { zombiePollingInterceptor } from './interceptors/zombie-polling-interceptor'
-import { InterceptorVerdict, JobInterceptor, JobOutcome } from './job-interceptor'
+import { InterceptorResult, InterceptorVerdict, JobInterceptor, JobOutcome } from './job-interceptor'
 import { isUserInteractionJobData } from './job-queue'
 import { scope } from './engine-scope'
 import { createQueueDispatcher, QueueDispatcher } from './queue-dispatcher'
 
 const DRAIN_DELAY_SECONDS = 15
 const LOCK_DURATION_MS = 120_000
+const INTERCEPTOR_RETRY_MS = 5000
 
-const interceptors: JobInterceptor[] = [dispatch, officeJobInterceptor, rateLimiterInterceptor, zombiePollingInterceptor]
+// The zombie check goes first: dispatch discards a deleted flow's job, which would leave its schedule firing.
+const interceptors: JobInterceptor[] = [zombiePollingInterceptor, dispatch, officeJobInterceptor, rateLimiterInterceptor]
 const workerPromises = new Map<string, Promise<BullMQWorker>>()
 const dispatchers = new Map<string, QueueDispatcher>()
 
@@ -199,7 +201,11 @@ async function runInterceptors({ jobId, jobData, job, token, log }: {
 }): Promise<{ delayInMs: number, priority?: number } | 'DISCARD' | null> {
     const passed: JobInterceptor[] = []
     for (const interceptor of interceptors) {
-        const result = await interceptor.preDispatch({ jobId, jobData, job, token, log })
+        // A job that could not be checked waits and is checked again; left active, only the stalled check would take it back.
+        const result = await interceptor.preDispatch({ jobId, jobData, job, token, log }).catch((err: unknown): InterceptorResult => {
+            log.error({ jobId, err }, '[jobBroker] Interceptor failed; delaying the job')
+            return { verdict: InterceptorVerdict.REJECT, delayInMs: INTERCEPTOR_RETRY_MS }
+        })
         if (result.verdict === InterceptorVerdict.DISCARD) {
             for (const passedInterceptor of passed) {
                 const { error } = await tryCatch(() => passedInterceptor.onJobFinished({

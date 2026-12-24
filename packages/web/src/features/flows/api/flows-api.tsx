@@ -12,6 +12,7 @@ import {
   SeekPage,
   CountFlowsRequest,
 } from '@activepieces/shared';
+import { t } from 'i18next';
 import { toast } from 'sonner';
 
 import { UNSAVED_CHANGES_TOAST } from '@/components/ui/sonner';
@@ -34,7 +35,9 @@ export const flowsApi = {
       .catch((error) => {
         if (showErrorToast) {
           toast.error(UNSAVED_CHANGES_TOAST.title, {
-            description: UNSAVED_CHANGES_TOAST.description,
+            description: `${t('Your last change is not saved.')} ${
+              error.message
+            }`,
             duration: UNSAVED_CHANGES_TOAST.duration,
             id: UNSAVED_CHANGES_TOAST.id,
           });

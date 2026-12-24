@@ -141,10 +141,14 @@ it('settles a save before its runner is replaced: waits for the send in flight, 
     const second = slow.settle(flow, log).then(() => {
         done = true 
     })
-    // The second settle is really waiting on the first one's row lock.
-    await expect.poll(async () => db.query(`SELECT count(*)::int count FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'`), { timeout: 3000 }).toEqual([{ count: 1 }])
-    expect(done).toBe(false)
-    gate.resolve()
+    try {
+        // The second settle is really waiting on the first one's row lock.
+        await expect.poll(async () => db.query(`SELECT count(*)::int count FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'`), { timeout: 3000 }).toEqual([{ count: 1 }])
+        expect(done).toBe(false)
+    }
+    finally {
+        gate.resolve()
+    }
     await Promise.all([first, second])
     expect(sent).toEqual(['held'])
     await db.transaction((tx) => beforeRotation({ tx, flow }))

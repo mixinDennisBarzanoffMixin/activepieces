@@ -16,7 +16,7 @@ export async function resolvePermissionChecker({ userId, projectId, log }: {
 
     try {
         const role = await membership(log).getRole({ userId, projectId })
-        if (!role) throw new ActivepiecesError({ code: ErrorCode.AUTHORIZATION, params: { message: 'Project access is denied' } })
+        if (!role) throw new ActivepiecesError({ code: ErrorCode.AUTHORIZATION, params: { message: 'You do not have access to this workspace. Ask a workspace admin to share it with you.' } })
         const permissionSet = new Set(role.permissions)
         return buildChecker((permission, toolTitle) => {
             if (isNil(permission) || permissionSet.has(permission)) {

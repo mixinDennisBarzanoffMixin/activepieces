@@ -542,7 +542,7 @@ export const flowService = (log: FastifyBaseLogger) => ({
             throw new ActivepiecesError({
                 code: ErrorCode.FLOW_OPERATION_IN_PROGRESS,
                 params: {
-                    message: `Flow ${id} is already being ${flow.operationStatus}`,
+                    message: 'This flow is still being changed. Wait a few seconds and try again.',
                 },
             })
         }
