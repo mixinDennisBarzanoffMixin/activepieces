@@ -1,10 +1,11 @@
-import { ActivepiecesError, apId, ErrorCode, FlowId, FlowVersion, isNil, PopulatedTriggerSource, TemplateTelemetryEventType, TriggerSource } from '@activepieces/shared'
+import { ActivepiecesError, apId, ErrorCode, FlowId, FlowVersion, isNil, PopulatedTriggerSource, TemplateTelemetryEventType, TriggerSource, tryCatch } from '@activepieces/shared'
 import { FastifyBaseLogger } from 'fastify'
 import { In } from 'typeorm'
 import { repoFactory } from '../../core/db/repo-factory'
 import { flowVersionService } from '../../flows/flow-version/flow-version.service'
 import { templateTelemetryService } from '../../template/template-telemetry/template-telemetry.service'
 import { jobQueue } from '../../workers/job-queue/job-queue'
+import { appEventRoutingService } from '../app-event-routing/app-event-routing.service'
 import { flowTriggerSideEffect } from './flow-trigger-side-effect'
 import { TriggerSourceEntity } from './trigger-source-entity'
 import { triggerUtils } from './trigger-utils'
@@ -163,8 +164,17 @@ export const triggerSourceService = (log: FastifyBaseLogger) => {
                 return
             }
             const flowVersion = await flowVersionService(log).getOneOrThrow(triggerSource.flowVersionId)
-            const pieceTrigger = await triggerUtils(log).getPieceTrigger({ flowVersion, projectId })
-            if (!isNil(pieceTrigger)) {
+            const { data: pieceTrigger, error } = await tryCatch(() => triggerUtils(log).getPieceTrigger({ flowVersion, projectId }))
+            if (!isNil(error)) {
+                if (!params.ignoreError) {
+                    throw error
+                }
+                log.warn({ flowId, error: error.message }, '[triggerSourceService#disable] Ignored error reading the flow trigger')
+                // Without the piece the kind of trigger is unknown, so whatever either kind left behind goes.
+                await jobQueue(log).removeRepeatingJob({ flowVersionId: triggerSource.flowVersionId })
+                await appEventRoutingService.deleteListeners({ projectId, flowId })
+            }
+            else if (!isNil(pieceTrigger)) {
                 await flowTriggerSideEffect(log).disable({
                     flowId: triggerSource.flowId,
                     flowVersionId: triggerSource.flowVersionId,

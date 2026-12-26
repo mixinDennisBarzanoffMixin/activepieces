@@ -13,8 +13,14 @@ export const exceptionHandler = {
             dsn: sentryDsn,
             // Breadcrumbs would carry the URLs and console lines of unrelated requests.
             maxBreadcrumbs: 0,
-            // Without this the SDK's handler only warns, and an unhandled rejection no longer ends the process.
-            integrations: [new Sentry.Integrations.OnUnhandledRejection({ mode: 'strict' })],
+            // The default integrations add tracing headers to requests to other services.
+            defaultIntegrations: false,
+            integrations: [
+                // Keeps Node's behaviour: the process still ends after the event is sent.
+                Sentry.onUncaughtExceptionIntegration({ exitEvenIfOtherHandlersAreRegistered: false }),
+                Sentry.onUnhandledRejectionIntegration({ mode: 'strict' }),
+                Sentry.linkedErrorsIntegration(),
+            ],
             beforeSend: (event) => {
                 if (event?.exception?.values?.[0].type === 'AxiosError') {
                     return null

@@ -27,6 +27,7 @@ import {
   PieceStepMetadata,
 } from '@/features/pieces';
 import { projectCollectionUtils } from '@/features/projects';
+import { unloadedMessage } from '@/lib/api';
 import { cn, GAP_SIZE_FOR_STEP_SETTINGS } from '@/lib/utils';
 
 import { ActionErrorHandlingForm } from '../piece-properties/action-error-handling';
@@ -191,11 +192,7 @@ const StepSettingsContainer = () => {
               <TriangleAlert />
               <AlertTitle>{t('This step is unavailable')}</AlertTitle>
               <AlertDescription>
-                {t('pieceLoadFailed', {
-                  piece: modifiedStep.settings.pieceName
-                    .replace('@activepieces/piece-', '')
-                    .replaceAll('-', ' '),
-                })}
+                {unloadedMessage(modifiedStep.settings.pieceName)}
               </AlertDescription>
             </Alert>
           )}

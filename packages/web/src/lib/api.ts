@@ -84,10 +84,22 @@ const written = z.object({
   params: z.object({ message: z.string().min(1) }),
 });
 
+const unloaded = z.object({
+  code: z.literal(ErrorCode.PIECE_LOAD_FAILED),
+  params: z.object({ pieceName: z.string() }),
+});
+
+export const unloadedMessage = (pieceName: string) =>
+  t('pieceLoadFailed', {
+    piece: pieceName.replace('@activepieces/piece-', '').replaceAll('-', ' '),
+  });
+
 // Every caller shows `error.message`, so say here what happened and what to do.
 function explain(error: AxiosError) {
   const body = written.safeParse(error.response?.data);
   if (body.success) return body.data.params.message;
+  const broken = unloaded.safeParse(error.response?.data);
+  if (broken.success) return unloadedMessage(broken.data.params.pieceName);
   const status = error.response?.status;
   if (isNil(status))
     return t(
