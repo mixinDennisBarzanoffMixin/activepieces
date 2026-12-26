@@ -2,6 +2,7 @@ import {
     EngineOperationType,
     EngineResponseStatus,
     ExecuteTriggerHookJobData,
+    TriggerHookType,
     tryCatch,
     WorkerJobType,
 } from '@activepieces/shared'
@@ -23,7 +24,11 @@ export const executeTriggerHookJob: JobHandler<ExecuteTriggerHookJobData, Synchr
             return { kind: JobResultKind.SYNCHRONOUS, status: EngineResponseStatus.OK, response: undefined }
         }
 
-        const provisioned = await provisionFlowPieces({ flowVersion, platformId: data.platformId, flowId: data.flowId, projectId: data.projectId, log: ctx.log, apiClient: ctx.apiClient })
+        // Switching off runs the trigger alone, so a step that cannot load must not keep the flow on.
+        const needed = data.hookType === TriggerHookType.ON_DISABLE
+            ? { ...flowVersion, trigger: { ...flowVersion.trigger, nextAction: undefined } }
+            : flowVersion
+        const provisioned = await provisionFlowPieces({ flowVersion: needed, platformId: data.platformId, flowId: data.flowId, projectId: data.projectId, log: ctx.log, apiClient: ctx.apiClient })
         if (!provisioned) {
             ctx.log.info({ flowId: data.flowId }, 'Failed to provision pieces for trigger hook, skipping')
             return { kind: JobResultKind.SYNCHRONOUS, status: EngineResponseStatus.OK, response: undefined }
