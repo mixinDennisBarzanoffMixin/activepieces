@@ -19,6 +19,7 @@ export default defineConfig({
     alias: {
       '@veritly/email/smtp': path.resolve(__dirname, '../../../../veritly-email/src/smtp.ts'),
       '@veritly/email': path.resolve(__dirname, '../../../../veritly-email/src/index.tsx'),
+      '@veritly/report/scrub': path.resolve(__dirname, '../../../../veritly-report/src/scrub.ts'),
       '@veritly/report-export': path.resolve(__dirname, '../../../../app/src/context/file/features/analytics/export.ts'),
       '@veritly/contracts/client': path.resolve(__dirname, '../../../../veritly-contracts/typescript/src/client.ts'),
       '@veritly/contracts/zod': path.resolve(__dirname, '../../../../veritly-contracts/typescript/src/zod.ts'),

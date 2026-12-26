@@ -1,4 +1,5 @@
 import * as Sentry from '@sentry/node'
+import { clean } from '@veritly/report/scrub'
 import { FastifyBaseLogger } from 'fastify'
 
 let sentryInitialized = false
@@ -29,7 +30,8 @@ export const exceptionHandler = {
                 if (value && ['EXECUTION_TIMEOUT', 'ENTITY_NOT_FOUND'].includes(value)) {
                     return null
                 }
-                return event
+                // Credentials are cut as in Veritly's other services.
+                return clean(event)
             },
         })
     },
