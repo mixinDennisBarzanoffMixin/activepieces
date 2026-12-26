@@ -1,4 +1,4 @@
-import { ActivepiecesError, apId, ErrorCode, FlowId, FlowVersion, isNil, PopulatedTriggerSource, TemplateTelemetryEventType, TriggerSource, tryCatch } from '@activepieces/shared'
+import { ActivepiecesError, apId, ErrorCode, FlowId, FlowVersion, isNil, PopulatedTriggerSource, TemplateTelemetryEventType, TriggerSource } from '@activepieces/shared'
 import { FastifyBaseLogger } from 'fastify'
 import { In } from 'typeorm'
 import { repoFactory } from '../../core/db/repo-factory'
@@ -164,17 +164,8 @@ export const triggerSourceService = (log: FastifyBaseLogger) => {
                 return
             }
             const flowVersion = await flowVersionService(log).getOneOrThrow(triggerSource.flowVersionId)
-            const { data: pieceTrigger, error } = await tryCatch(() => triggerUtils(log).getPieceTrigger({ flowVersion, projectId }))
-            if (!isNil(error)) {
-                if (!params.ignoreError) {
-                    throw error
-                }
-                log.warn({ flowId, error: error.message }, '[triggerSourceService#disable] Ignored error reading the flow trigger')
-                // Without the piece the kind of trigger is unknown, so whatever either kind left behind goes.
-                await jobQueue(log).removeRepeatingJob({ flowVersionId: triggerSource.flowVersionId })
-                await appEventRoutingService.deleteListeners({ projectId, flowId })
-            }
-            else if (!isNil(pieceTrigger)) {
+            const pieceTrigger = await triggerUtils(log).getPieceTrigger({ flowVersion, projectId })
+            if (!isNil(pieceTrigger)) {
                 await flowTriggerSideEffect(log).disable({
                     flowId: triggerSource.flowId,
                     flowVersionId: triggerSource.flowVersionId,
@@ -185,6 +176,11 @@ export const triggerSourceService = (log: FastifyBaseLogger) => {
                     ignoreError: params.ignoreError,
                 })
                 log.info('[triggerSourceService#disable] Disabled flow trigger side effect')
+            }
+            else {
+                // Without its piece no hook can run and the kind of trigger is unknown, so drop what either kind leaves.
+                await jobQueue(log).removeRepeatingJob({ flowVersionId: triggerSource.flowVersionId })
+                await appEventRoutingService.deleteListeners({ projectId, flowId })
             }
             await triggerSourceRepo().softDelete({
                 id: triggerSource.id,

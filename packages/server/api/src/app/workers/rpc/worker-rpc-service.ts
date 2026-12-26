@@ -219,12 +219,17 @@ export function createHandlers(log: FastifyBaseLogger, workerGroupId?: string): 
         },
 
         async getPiece(input) {
-            return pieceMetadataService(log).get({
+            const piece = await pieceMetadataService(log).get({
                 name: input.name,
                 version: input.version,
                 projectId: input.projectId,
                 platformId: input.platformId,
             })
+            // An empty answer reads as a removed piece, and the worker turns the flow off for that.
+            if (isNil(piece)) {
+                await pieceMetadataService(log).assertLoaded(input.name)
+            }
+            return piece
         },
 
         async extendLock(input) {

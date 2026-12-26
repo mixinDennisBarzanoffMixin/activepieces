@@ -20,6 +20,7 @@ export const triggerUtils = (log: FastifyBaseLogger) => ({
 
         })
         if (isNil(pieceTrigger)) {
+            await pieceMetadataService(log).assertLoaded(flowVersion.trigger.settings.pieceName)
             throw new ActivepiecesError({
                 code: ErrorCode.ENTITY_NOT_FOUND,
                 params: {

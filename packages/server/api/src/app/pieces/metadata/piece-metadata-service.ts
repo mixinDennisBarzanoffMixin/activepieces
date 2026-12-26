@@ -68,9 +68,6 @@ export const pieceMetadataService = (log: FastifyBaseLogger) => {
         async get({ platformId, version, name }: GetOrThrowParams): Promise<PieceMetadataModel | undefined> {
             const bestMatch = await findExactVersion(log, { name, version, platformId })
             if (isNil(bestMatch)) {
-                if ((await loadDevPiecesIfEnabled(log)).failed.includes(name)) {
-                    throw new ActivepiecesError({ code: ErrorCode.PIECE_LOAD_FAILED, params: { pieceName: name } })
-                }
                 return undefined
             }
             const piece = await dedupe(`piece:${bestMatch.name}:${bestMatch.version}:${bestMatch.platformId ?? ''}`, () => fetchPieceVersion({
@@ -86,9 +83,16 @@ export const pieceMetadataService = (log: FastifyBaseLogger) => {
 
             return piece
         },
+        // A piece that failed to load is installed, so whoever asked is told that and not that it does not exist.
+        async assertLoaded(name: string): Promise<void> {
+            if ((await loadDevPiecesIfEnabled(log)).failed.includes(name)) {
+                throw new ActivepiecesError({ code: ErrorCode.PIECE_LOAD_FAILED, params: { pieceName: name } })
+            }
+        },
         async getOrThrow({ version, name, platformId, locale }: GetOrThrowParams): Promise<PieceMetadataModel> {
             const piece = await this.get({ version, name, platformId })
             if (isNil(piece)) {
+                await this.assertLoaded(name)
                 throw new ActivepiecesError({
                     code: ErrorCode.ENTITY_NOT_FOUND,
                     params: {
