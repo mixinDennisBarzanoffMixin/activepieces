@@ -2,13 +2,20 @@ import {
   FlowAction,
   FlowActionType,
   FlowTriggerType,
+  ErrorCode,
   LocalesEnum,
   SuggestionType,
   FlowTrigger,
 } from '@activepieces/shared';
-import { useQueries, useQuery } from '@tanstack/react-query';
+import {
+  QueryClient,
+  useQueries,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 
+import { api } from '@/lib/api';
 import { authenticationSession } from '@/lib/authentication-session';
 
 import { piecesApi } from '../api/pieces-api';
@@ -22,35 +29,48 @@ import {
   stepUtils,
 } from '../utils/step-utils';
 
+const failedToLoad = (error: unknown) =>
+  api.isApError(error, ErrorCode.PIECE_LOAD_FAILED);
+
+// Asking again cannot help: the server holds the failed load until it restarts.
+// TanStack clears a query's error while it asks again, so a panel that hides
+// itself for this error would otherwise mount, refetch and show again for ever.
+const stepMetadataQuery = (
+  client: QueryClient,
+  step: FlowAction | FlowTrigger,
+  locale: LocalesEnum,
+) => {
+  const queryKey = getQueryKeyForStepMetadata(step, locale);
+  return {
+    queryKey,
+    queryFn: () => stepUtils.getMetadata(step, locale),
+    retry: (count: number, error: Error) => !failedToLoad(error) && count < 3,
+    retryOnMount: !failedToLoad(client.getQueryState(queryKey)?.error),
+  };
+};
+
 export const stepsHooks = {
   useStepMetadata: ({ step }: UseStepMetadata) => {
     const { i18n } = useTranslation();
+    const client = useQueryClient();
     const query = useQuery<
       StepMetadataWithActionOrTriggerOrAgentDisplayName,
       Error
-    >({
-      queryKey: getQueryKeyForStepMetadata(step, i18n.language as LocalesEnum),
-      queryFn: () => stepUtils.getMetadata(step, i18n.language as LocalesEnum),
-    });
+    >(stepMetadataQuery(client, step, i18n.language as LocalesEnum));
     return {
       stepMetadata: query.data,
       isLoading: query.isLoading,
+      unavailable: failedToLoad(query.error),
     };
   },
   useStepsMetadata: (props: (FlowAction | FlowTrigger)[]) => {
     const { i18n } = useTranslation();
+    const client = useQueryClient();
     return useQueries({
-      queries: props.map((step) => {
-        return {
-          queryKey: getQueryKeyForStepMetadata(
-            step,
-            i18n.language as LocalesEnum,
-          ),
-          queryFn: () =>
-            stepUtils.getMetadata(step, i18n.language as LocalesEnum),
-          staleTime: Infinity,
-        };
-      }),
+      queries: props.map((step) => ({
+        ...stepMetadataQuery(client, step, i18n.language as LocalesEnum),
+        staleTime: Infinity,
+      })),
     });
   },
   useAllStepsMetadata: ({ searchQuery, type, enabled }: UseMetadataProps) => {

@@ -5,7 +5,7 @@ import { pubsub } from '../../helper/pubsub'
 import { system } from '../../helper/system/system'
 import { AppSystemProp } from '../../helper/system/system-props'
 import { PieceMetadataEntity, PieceMetadataSchema } from './piece-metadata-entity'
-import { loadDevPiecesIfEnabled } from './utils'
+import { isReplacedByInstalled, loadDevPiecesIfEnabled } from './utils'
 
 const repo = repoFactory(PieceMetadataEntity)
 const environment = system.get<ApEnvironment>(AppSystemProp.ENVIRONMENT)
@@ -29,10 +29,9 @@ export const pieceCache = (log: FastifyBaseLogger) => {
 
         async loadRegistry(): Promise<PieceRegistryEntry[]> {
             const persistedRegistry = await loadPersistedRegistry()
-            const devPieces = (await loadDevPiecesIfEnabled(log)).map(toRegistryEntry)
-            const names = new Set(devPieces.map((piece) => piece.name))
+            const installed = await loadDevPiecesIfEnabled(log)
             // Installed fork packages own their official versions, including when a stale registry has a higher version.
-            return [...persistedRegistry.filter((piece) => piece.pieceType !== PieceType.OFFICIAL || !names.has(piece.name)), ...devPieces]
+            return [...persistedRegistry.filter((piece) => !isReplacedByInstalled(installed, piece)), ...installed.pieces.map(toRegistryEntry)]
         },
 
         async invalidate(): Promise<void> {

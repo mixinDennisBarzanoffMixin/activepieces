@@ -11,6 +11,10 @@ export const exceptionHandler = {
         sentryInitialized = true
         Sentry.init({
             dsn: sentryDsn,
+            // Breadcrumbs would carry the URLs and console lines of unrelated requests.
+            maxBreadcrumbs: 0,
+            // Without this the SDK's handler only warns, and an unhandled rejection no longer ends the process.
+            integrations: [new Sentry.Integrations.OnUnhandledRejection({ mode: 'strict' })],
             beforeSend: (event) => {
                 if (event?.exception?.values?.[0].type === 'AxiosError') {
                     return null

@@ -10,10 +10,13 @@ import {
 } from '@activepieces/shared';
 import { zodResolver } from '@hookform/resolvers/zod';
 import deepEqual from 'deep-equal';
+import { t } from 'i18next';
+import { TriangleAlert } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useForm, Resolver } from 'react-hook-form';
 
 import { useBuilderStateContext } from '@/app/builder/builder-hooks';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Form } from '@/components/ui/form';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import {
@@ -73,7 +76,7 @@ const StepSettingsContainer = () => {
     state.isStepDataPanelOpen,
   ]);
 
-  const { stepMetadata } = stepsHooks.useStepMetadata({
+  const { stepMetadata, unavailable } = stepsHooks.useStepMetadata({
     step: selectedStep,
   });
 
@@ -170,7 +173,8 @@ const StepSettingsContainer = () => {
     form.trigger();
   }, []);
 
-  const showTestPanel = showGenerateSampleData || showStepInputOutFromRun;
+  const showTestPanel =
+    (showGenerateSampleData && !unavailable) || showStepInputOutFromRun;
 
   const settingsForm = (
     <ScrollArea className="h-full">
@@ -180,6 +184,21 @@ const StepSettingsContainer = () => {
           GAP_SIZE_FOR_STEP_SETTINGS,
         )}
       >
+        {unavailable &&
+          (modifiedStep.type === FlowActionType.PIECE ||
+            modifiedStep.type === FlowTriggerType.PIECE) && (
+            <Alert variant="destructive">
+              <TriangleAlert />
+              <AlertTitle>{t('This step is unavailable')}</AlertTitle>
+              <AlertDescription>
+                {t('pieceLoadFailed', {
+                  piece: modifiedStep.settings.pieceName
+                    .replace('@activepieces/piece-', '')
+                    .replaceAll('-', ' '),
+                })}
+              </AlertDescription>
+            </Alert>
+          )}
         {modifiedStep.type === FlowActionType.LOOP_ON_ITEMS && (
           <LoopsSettings readonly={readonly}></LoopsSettings>
         )}
@@ -197,6 +216,7 @@ const StepSettingsContainer = () => {
           )}
         {modifiedStep.type === FlowActionType.PIECE &&
           !runAgentStep &&
+          !unavailable &&
           modifiedStep && (
             <PieceSettings
               step={modifiedStep}
@@ -207,7 +227,7 @@ const StepSettingsContainer = () => {
         {modifiedStep.type === FlowActionType.ROUTER && modifiedStep && (
           <RouterSettings readonly={readonly}></RouterSettings>
         )}
-        {modifiedStep.type === FlowTriggerType.PIECE && modifiedStep && (
+        {modifiedStep.type === FlowTriggerType.PIECE && !unavailable && (
           <PieceSettings
             step={modifiedStep}
             flowId={flowVersion.flowId}

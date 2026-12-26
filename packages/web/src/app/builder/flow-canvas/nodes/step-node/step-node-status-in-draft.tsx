@@ -21,6 +21,7 @@ import { pieceSelectorUtils } from '@/features/pieces';
 import { useBuilderStateContext } from '../../../builder-hooks';
 import { flowCanvasUtils } from '../../utils/flow-canvas-utils';
 type DraftStepStatus =
+  | 'unavailable'
   | 'invalid'
   | 'testing'
   | 'failed'
@@ -28,7 +29,13 @@ type DraftStepStatus =
   | 'tested'
   | 'untested';
 
-const ApStepNodeStatusInDraft = ({ stepName }: { stepName: string }) => {
+const ApStepNodeStatusInDraft = ({
+  stepName,
+  unavailable,
+}: {
+  stepName: string;
+  unavailable: boolean;
+}) => {
   const [
     run,
     isBeingTested,
@@ -70,6 +77,11 @@ const ApStepNodeStatusInDraft = ({ stepName }: { stepName: string }) => {
       icon: React.ReactNode;
     }
   > = {
+    unavailable: {
+      variant: 'error',
+      text: t('Unavailable'),
+      icon: <TriangleAlert className="size-3" />,
+    },
     invalid: {
       variant: 'warning',
       text: t('Incomplete'),
@@ -120,6 +132,7 @@ const ApStepNodeStatusInDraft = ({ stepName }: { stepName: string }) => {
     },
   };
   const status: DraftStepStatus = useMemo(() => {
+    if (unavailable) return 'unavailable';
     if (!isStepValid) return 'invalid';
     if (isBeingTested) return 'testing';
 
@@ -132,15 +145,24 @@ const ApStepNodeStatusInDraft = ({ stepName }: { stepName: string }) => {
     if (hasError) return 'failed';
 
     return 'tested';
-  }, [isStepValid, isBeingTested, hasError, lastTestDate, lastUpdatedDate]);
+  }, [
+    unavailable,
+    isStepValid,
+    isBeingTested,
+    hasError,
+    lastTestDate,
+    lastUpdatedDate,
+  ]);
 
   const hasRun = !isNil(run);
+  // A step whose piece did not load says so in every view but a run, which shows the run's own outcome.
   const shouldShowDraftStatusBadge =
-    isInDraft &&
     !hasRun &&
-    stepType !== FlowTriggerType.EMPTY &&
-    !isManualTrigger &&
-    !isSkipped;
+    (unavailable ||
+      (isInDraft &&
+        stepType !== FlowTriggerType.EMPTY &&
+        !isManualTrigger &&
+        !isSkipped));
 
   if (!shouldShowDraftStatusBadge) {
     return null;

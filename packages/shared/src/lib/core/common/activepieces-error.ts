@@ -23,6 +23,7 @@ export class ActivepiecesError extends Error {
 }
 
 export type ApErrorParams =
+    | PieceLoadFailedErrorParams
     | AuthenticationParams
     | AuthorizationErrorParams
     | EmailIsNotVerifiedErrorParams
@@ -299,6 +300,10 @@ export type PieceSyncNotSupportedErrorParams = BaseErrorParams<ErrorCode.PIECE_S
     message: string
 }>
 
+export type PieceLoadFailedErrorParams = BaseErrorParams<ErrorCode.PIECE_LOAD_FAILED, {
+    pieceName: string
+}>
+
 export type ValidationErrorParams = BaseErrorParams<
 ErrorCode.VALIDATION,
 {
@@ -558,6 +563,7 @@ export enum ErrorCode {
     SUBFLOW_FAILED = 'SUBFLOW_FAILED',
     DOES_NOT_MEET_BUSINESS_REQUIREMENTS = 'DOES_NOT_MEET_BUSINESS_REQUIREMENTS',
     PIECE_SYNC_NOT_SUPPORTED = 'PIECE_SYNC_NOT_SUPPORTED',
+    PIECE_LOAD_FAILED = 'PIECE_LOAD_FAILED',
     SANDBOX_LOG_SIZE_EXCEEDED = 'SANDBOX_LOG_SIZE_EXCEEDED',
     SECRET_MANAGER_CONNECTION_FAILED = 'SECRET_MANAGER_CONNECTION_FAILED',
     SECRET_MANAGER_GET_SECRET_FAILED = 'SECRET_MANAGER_GET_SECRET_FAILED',

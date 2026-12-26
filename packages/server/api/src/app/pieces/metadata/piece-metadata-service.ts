@@ -27,7 +27,7 @@ import { repoFactory } from '../../core/db/repo-factory'
 import { pieceTagService } from '../tags/pieces/piece-tag.service'
 import { pieceCache, PieceRegistryEntry } from './piece-cache'
 import { PieceMetadataEntity, PieceMetadataSchema } from './piece-metadata-entity'
-import { filterPieceBasedOnType, isNewerVersion, isSupportedRelease, lastVersionOfEachPiece, loadDevPiecesIfEnabled, pieceListUtils } from './utils'
+import { filterPieceBasedOnType, isNewerVersion, isReplacedByInstalled, isSupportedRelease, lastVersionOfEachPiece, loadDevPiecesIfEnabled, pieceListUtils } from './utils'
 
 export const pieceRepos = repoFactory(PieceMetadataEntity)
 
@@ -68,6 +68,9 @@ export const pieceMetadataService = (log: FastifyBaseLogger) => {
         async get({ platformId, version, name }: GetOrThrowParams): Promise<PieceMetadataModel | undefined> {
             const bestMatch = await findExactVersion(log, { name, version, platformId })
             if (isNil(bestMatch)) {
+                if ((await loadDevPiecesIfEnabled(log)).failed.includes(name)) {
+                    throw new ActivepiecesError({ code: ErrorCode.PIECE_LOAD_FAILED, params: { pieceName: name } })
+                }
                 return undefined
             }
             const piece = await dedupe(`piece:${bestMatch.name}:${bestMatch.version}:${bestMatch.platformId ?? ''}`, () => fetchPieceVersion({
@@ -364,21 +367,20 @@ async function fetchLatestPieces({ platformId, locale = LocalesEnum.ENGLISH, log
     const latestPieces = await dedupe(`latest-pieces:${currentRelease}`, () => fetchLatestCompatiblePiecesFromDB(currentRelease))
     const translatedPieces = translatePieces(latestPieces, locale)
 
-    const devPieces = await loadDevPiecesIfEnabled(log)
-    const translatedDevPieces = devPieces.map((piece) =>
+    const installed = await loadDevPiecesIfEnabled(log)
+    const translatedDevPieces = installed.pieces.map((piece) =>
         pieceTranslation.translatePiece<PieceMetadataSchema>({ piece, locale, mutate: true }),
     )
 
-    const devPieceNames = new Set(translatedDevPieces.map((p) => p.name))
-    const merged = [...translatedPieces.filter((p) => !devPieceNames.has(p.name)), ...translatedDevPieces]
+    const merged = [...translatedPieces.filter((p) => !isReplacedByInstalled(installed, p)), ...translatedDevPieces]
         .filter((piece) => filterPieceBasedOnType(platformId, piece))
         .filter((piece) => isSupportedRelease(currentRelease, piece))
     return lastVersionOfEachPiece(merged)
 }
 
 async function fetchPieceVersion({ pieceName, version, platformId, log }: FetchPieceVersionParams): Promise<PieceMetadataSchema | null> {
-    const devPieces = await loadDevPiecesIfEnabled(log)
-    const devPiece = devPieces.find((p) => p.name === pieceName && p.version === version)
+    const installed = await loadDevPiecesIfEnabled(log)
+    const devPiece = installed.pieces.find((p) => p.name === pieceName && p.version === version)
     if (!isNil(devPiece)) {
         return devPiece
     }

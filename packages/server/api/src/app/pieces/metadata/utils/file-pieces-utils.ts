@@ -1,11 +1,12 @@
 import { readdir, readFile, stat } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { cwd } from 'node:process'
 import { sep } from 'path'
 import { Piece, PieceMetadata, pieceTranslation } from '@activepieces/pieces-framework'
-import { extractPieceFromModule } from '@activepieces/shared'
+import { extractPieceFromModule, isNil, tryCatch } from '@activepieces/shared'
 import clearModule from 'clear-module'
 import { FastifyBaseLogger } from 'fastify'
+import { exceptionHandler } from '../../../helper/exception-handler'
 import { AppSystemProp, environmentVariables } from '../../../helper/system/system-props'
 
 const SOURCE_PIECES_PATH = resolve(cwd(), 'packages', 'pieces')
@@ -55,17 +56,21 @@ export const filePiecesUtils = (log: FastifyBaseLogger) => ({
         return piecePath ?? null
     },
 
-    loadDistPiecesMetadata: async (piecesNames: string[]): Promise<PieceMetadata[]> => {
-        try {
-            const devPieces = await findAllDistPiecesFolders(SOURCE_PIECES_PATH)
-            const paths = devPieces.filter(path => piecesNames.some(name => path.endsWith(sep + name + sep + 'dist')))
-            const pieces = await Promise.all(paths.map((p) => loadPieceFromFolder(p)))
-            return pieces.filter((p): p is PieceMetadata => p !== null)
-        }
-        catch (e) {
-            const err = e as Error
-            log.warn({ err }, '[filePieceMetadataService#loadDistPiecesMetadata] Failed to load pieces from folder')
-            return []
+    // One damaged piece must not take the others with it, so each is loaded and reported on its own.
+    loadDistPiecesMetadata: async (piecesNames: string[]): Promise<DistPieces> => {
+        const devPieces = await findAllDistPiecesFolders(SOURCE_PIECES_PATH)
+        const paths = devPieces.filter(path => piecesNames.some(name => path.endsWith(sep + name + sep + 'dist')))
+        const loaded = await Promise.all(paths.map(async (path) => {
+            // The source package.json names the piece: the built one may be what is damaged.
+            const name = await filePiecesUtils(log).getPackageNameFromFolderPath(dirname(path))
+            const { data, error } = await tryCatch(() => loadPieceFromFolder(path))
+            if (isNil(error)) return { name, metadata: data }
+            exceptionHandler.handle(new Error(`Installed piece ${name} failed to load`, { cause: error }), log)
+            return { name, metadata: null }
+        }))
+        return {
+            pieces: loaded.flatMap((piece) => isNil(piece.metadata) ? [] : [piece.metadata]),
+            failed: loaded.filter((piece) => isNil(piece.metadata)).map((piece) => piece.name),
         }
     },
 
@@ -107,7 +112,7 @@ const findAllDistPiecesFolders = async (sourcePiecesPath: string): Promise<strin
 
 const loadPieceFromFolder = async (
     folderPath: string,
-): Promise<PieceMetadata | null> => {
+): Promise<PieceMetadata> => {
     const indexPath = join(folderPath, 'src', 'index')
     const packageJsonPath = join(folderPath, 'package.json')
     // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -133,4 +138,9 @@ const loadPieceFromFolder = async (
     }
 
     return metadata
+}
+
+type DistPieces = {
+    pieces: PieceMetadata[]
+    failed: string[]
 }

@@ -53,7 +53,7 @@ const ApStepCanvasNode = React.memo(
       state.setOpenedPieceSelectorStepNameOrAddButtonId,
       state.rightSidebar !== RightSideBarType.NONE,
     ]);
-    const { stepMetadata } = stepsHooks.useStepMetadata({
+    const { stepMetadata, unavailable } = stepsHooks.useStepMetadata({
       step,
     });
     const comparison = useContext(StepChangeContext);
@@ -175,7 +175,10 @@ const ApStepCanvasNode = React.memo(
         <LoopIterationInput stepName={step.name} />
         <ApStepNodeStatusInRun stepName={step.name} />
         <ApStepNodeSkippedStatus stepName={step.name} />
-        <ApStepNodeStatusInDraft stepName={step.name} />
+        <ApStepNodeStatusInDraft
+          stepName={step.name}
+          unavailable={unavailable}
+        />
         <StepNodeName stepName={step.name} />
         <div className="px-3 h-full w-full overflow-hidden">
           {!isDragging && (

@@ -195,7 +195,7 @@ export const api = {
       return false;
     }
     const responseData = error.response?.data as ApErrorParams;
-    return responseData.code === errorCode;
+    return responseData?.code === errorCode;
   },
   isError(error: unknown): error is HttpError {
     return isAxiosError(error);

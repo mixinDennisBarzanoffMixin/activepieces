@@ -33,16 +33,16 @@ export function lastVersionOfEachPiece(pieces: PieceMetadataSchema[]): PieceMeta
     return Array.from(seen.values())
 }
 
-let devPiecesCachePromise: Promise<PieceMetadataSchema[]> | null = null
+let devPiecesCachePromise: Promise<DevPieces> | null = null
 
 export function invalidateDevPieceCache(): void {
     devPiecesCachePromise = null
 }
 
-export async function loadDevPiecesIfEnabled(log: FastifyBaseLogger): Promise<PieceMetadataSchema[]> {
+export async function loadDevPiecesIfEnabled(log: FastifyBaseLogger): Promise<DevPieces> {
     const devPiecesConfig = system.get(AppSystemProp.DEV_PIECES)
     if (isNil(devPiecesConfig) || isEmpty(devPiecesConfig)) {
-        return []
+        return { pieces: [], failed: [] }
     }
     if (devPiecesCachePromise) {
         return devPiecesCachePromise
@@ -54,11 +54,11 @@ export async function loadDevPiecesIfEnabled(log: FastifyBaseLogger): Promise<Pi
     return devPiecesCachePromise
 }
 
-async function loadDevPieces(log: FastifyBaseLogger, devPiecesConfig: string): Promise<PieceMetadataSchema[]> {
+async function loadDevPieces(log: FastifyBaseLogger, devPiecesConfig: string): Promise<DevPieces> {
     const piecesNames = devPiecesConfig.split(',')
-    const pieces = await filePiecesUtils(log).loadDistPiecesMetadata(piecesNames)
+    const dist = await filePiecesUtils(log).loadDistPiecesMetadata(piecesNames)
 
-    return pieces.map((p): PieceMetadataSchema => ({
+    const pieces = dist.pieces.map((p): PieceMetadataSchema => ({
         id: apId(),
         ...p,
         projectUsage: 0,
@@ -67,6 +67,12 @@ async function loadDevPieces(log: FastifyBaseLogger, devPiecesConfig: string): P
         created: new Date().toISOString(),
         updated: new Date().toISOString(),
     }))
+    return { pieces, failed: dist.failed }
+}
+
+// An installed piece owns its official versions even when it failed to load: a registry copy must not stand in for it.
+export function isReplacedByInstalled(installed: DevPieces, piece: PieceMetadataSchema | PieceRegistryEntry): boolean {
+    return isOfficialPiece(piece) && (installed.failed.includes(piece.name) || installed.pieces.some((p) => p.name === piece.name))
 }
 
 export function filterPieceBasedOnType(platformId: string | undefined, piece: PieceMetadataSchema | PieceRegistryEntry): boolean {
@@ -95,4 +101,9 @@ export function isSupportedRelease(release: string | undefined, piece: { minimum
         return false
     }
     return true
+}
+
+type DevPieces = {
+    pieces: PieceMetadataSchema[]
+    failed: string[]
 }
