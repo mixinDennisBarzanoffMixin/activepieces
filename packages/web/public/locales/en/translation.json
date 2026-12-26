@@ -118,6 +118,7 @@
   "Unavailable": "Unavailable",
   "This step is unavailable": "This step is unavailable",
   "pieceLoadFailed": "The {piece} piece failed to load on the server, so this step cannot be edited or run. Your flow is unchanged. Contact support.",
+  "pieceRunFailed": "Run failed: the {piece} piece could not be loaded. Contact support.",
   "Testing...": "Testing...",
   "Failed": "Failed",
   "Test me": "Test me",

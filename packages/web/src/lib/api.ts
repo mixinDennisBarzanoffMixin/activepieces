@@ -89,10 +89,14 @@ const unloaded = z.object({
   params: z.object({ pieceName: z.string() }),
 });
 
+const plain = (pieceName: string) =>
+  pieceName.replace('@activepieces/piece-', '').replaceAll('-', ' ');
+
 export const unloadedMessage = (pieceName: string) =>
-  t('pieceLoadFailed', {
-    piece: pieceName.replace('@activepieces/piece-', '').replaceAll('-', ' '),
-  });
+  t('pieceLoadFailed', { piece: plain(pieceName) });
+
+export const unloadedRunMessage = (pieceName: string) =>
+  t('pieceRunFailed', { piece: plain(pieceName) });
 
 // Every caller shows `error.message`, so say here what happened and what to do.
 function explain(error: AxiosError) {

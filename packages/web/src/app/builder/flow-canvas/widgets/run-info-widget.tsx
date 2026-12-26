@@ -1,6 +1,11 @@
 import {
   ApFlagId,
+  ErrorCode,
+  FlowActionType,
+  FlowRun,
   FlowRunStatus,
+  flowStructureUtil,
+  FlowTriggerType,
   isFlowRunStateTerminal,
   isFailedState,
   StepOutputStatus,
@@ -11,7 +16,9 @@ import { ArrowRight, CircleHelp, Magnet } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { flowRunUtils } from '@/features/flow-runs';
+import { stepsHooks } from '@/features/pieces/hooks/steps-hooks';
 import { flagsHooks } from '@/hooks/flags-hooks';
+import { api, unloadedRunMessage } from '@/lib/api';
 import { formatUtils } from '@/lib/format-utils';
 import { cn } from '@/lib/utils';
 
@@ -68,6 +75,27 @@ function getStatusText({
   }
 }
 
+// A run that needs a piece the server cannot load ends before its first step, as an internal error.
+// The run does not tell this page why, so the flow's own steps say which piece it is.
+function useUnloadedPiece(run: FlowRun | null) {
+  const trigger = useBuilderStateContext((state) => state.flowVersion.trigger);
+  const steps =
+    run?.status === FlowRunStatus.INTERNAL_ERROR
+      ? flowStructureUtil.getAllSteps(trigger)
+      : [];
+  const metadata = stepsHooks.useStepsMetadata(steps);
+  const step = steps.find((_, index) =>
+    api.isApError(metadata[index].error, ErrorCode.PIECE_LOAD_FAILED),
+  );
+  if (
+    step?.type === FlowActionType.PIECE ||
+    step?.type === FlowTriggerType.PIECE
+  ) {
+    return step.settings.pieceName;
+  }
+  return undefined;
+}
+
 const RunInfoWidget = () => {
   const run = useBuilderStateContext((state) => state.run);
   const { variant, Icon } = run
@@ -82,6 +110,7 @@ const RunInfoWidget = () => {
   const { data: logSizeLimit } = flagsHooks.useFlag<number>(
     ApFlagId.FLOW_RUN_LOG_SIZE_LIMIT_MB,
   );
+  const unloaded = useUnloadedPiece(run);
   if (!run) {
     return null;
   }
@@ -101,36 +130,38 @@ const RunInfoWidget = () => {
         <div className="flex items-center text-sm shrink-0">
           <Icon className="size-5 mr-2" />
           <span className="text-foreground dark:text-foreground font-medium">
-            {getStatusText({
-              status: run.status,
-              timeout: timeoutSeconds ?? -1,
-              memoryLimit: memoryLimit ?? -1,
-              logSizeLimit: logSizeLimit ?? -1,
-            })}
+            {unloaded
+              ? unloadedRunMessage(unloaded)
+              : getStatusText({
+                  status: run.status,
+                  timeout: timeoutSeconds ?? -1,
+                  memoryLimit: memoryLimit ?? -1,
+                  logSizeLimit: logSizeLimit ?? -1,
+                })}
           </span>
 
           <div className="shrink-0 text-foreground dark:text-foreground">
-            {isRunTerminal && (
+            {isRunTerminal && run.startTime && (
               <>
                 &nbsp;-&nbsp;
-                {run.startTime && (
-                  <DateSection
-                    text={t('Started')}
-                    dateOrDuration={formatUtils.formatDateWithTime(
-                      new Date(run.startTime),
-                      true,
-                    )}
-                  />
-                )}
-                {', '}
-                {run.finishTime && run.startTime && (
-                  <DateSection
-                    text={t('Took')}
-                    dateOrDuration={formatUtils.formatDuration(
-                      new Date(run.finishTime).getTime() -
-                        new Date(run.startTime).getTime(),
-                    )}
-                  />
+                <DateSection
+                  text={t('Started')}
+                  dateOrDuration={formatUtils.formatDateWithTime(
+                    new Date(run.startTime),
+                    true,
+                  )}
+                />
+                {run.finishTime && (
+                  <>
+                    {', '}
+                    <DateSection
+                      text={t('Took')}
+                      dateOrDuration={formatUtils.formatDuration(
+                        new Date(run.finishTime).getTime() -
+                          new Date(run.startTime).getTime(),
+                      )}
+                    />
+                  </>
                 )}
               </>
             )}

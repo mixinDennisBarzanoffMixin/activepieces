@@ -22,11 +22,19 @@ export default defineConfig(({ command, mode }) => {
   const AP_TITLE = 'Activepieces';
   const AP_FAVICON = 'https://activepieces.com/favicon.ico';
 
+  // Workspace packages that Vite serves pre-bundled.
+  const bundled = ['shared', 'pieces/framework'].map(
+    (dir) => path.resolve(__dirname, '..', dir, 'src') + path.sep
+  );
+
   return {
     base: '/activepieces/',
     root: __dirname,
     cacheDir: '../../node_modules/.vite/packages/web',
     optimizeDeps: {
+      // Vite keys its cache on the lockfile and this file, not on the sources of the
+      // packages below, so a kept cache can be older than they are.
+      force: true,
       include: ['@activepieces/shared', '@activepieces/pieces-framework'],
     },
     server: {
@@ -148,13 +156,15 @@ export default defineConfig(({ command, mode }) => {
     plugins: [
       {
         name: 'workspace-dependencies',
+        configureServer(server: ViteDevServer) {
+          // Vite does not watch the sources of a pre-bundled package by itself.
+          server.watcher.add(bundled);
+        },
         async handleHotUpdate(ctx) {
-          const roots = ['shared', 'pieces/framework'].map(
-            (dir) => path.resolve(__dirname, '..', dir, 'src') + path.sep
-          );
-          if (!roots.some((root) => ctx.file.startsWith(root))) return;
-          // Prebundled workspace sources need a fresh optimizer cache too.
-          await ctx.server.restart(true);
+          if (!bundled.some((root) => ctx.file.startsWith(root))) return;
+          // Prebundled workspace sources need a fresh optimizer cache too. Restarting
+          // inside this hook would close the server Vite is still using.
+          setImmediate(() => ctx.server.restart());
           return [];
         },
       },
