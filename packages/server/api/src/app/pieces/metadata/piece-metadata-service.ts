@@ -35,6 +35,9 @@ export const pieceMetadataService = (log: FastifyBaseLogger) => {
     return {
         async setup(): Promise<void> {
             await pieceCache(log).setup()
+            // Installed pieces are require()d, which holds the event loop for seconds. Left to the first request, that
+            // outlasts the Redis lock it holds, which then fails to release. So load them before the server listens.
+            await loadRegistry(log)
         },
         async list(params: ListParams): Promise<PieceMetadataModelSummary[]> {
             const locale = params.locale ?? LocalesEnum.ENGLISH
