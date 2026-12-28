@@ -7,6 +7,8 @@ import { distributedLock } from '../database/redis-connections'
 import { flowRepo } from '../flows/flow/flow.repo'
 import { flowService } from '../flows/flow/flow.service'
 import { projectRepo } from '../project/project-repo'
+import { erasure } from './erasure'
+import { returning } from './postgres'
 
 const scope = z.object({ tenant: z.string().min(1).max(128), project: z.string().regex(/^project_[A-Za-z0-9_.-]+$/).max(128).nullable() }).strict()
 
@@ -54,16 +56,27 @@ export const lifecycle: FastifyPluginAsyncZod = async (app) => {
                         await flowService(request.log).addDeleteFlowJob(flow)
                     }
                 }
-                if (flows.length > 0) return { complete: false }
-                await databaseConnection().transaction(async (tx) => {
+                if (flows.length > 0) {
+                    request.log.info({ project: project.id, flows: flows.length }, 'veritly project flows are being deleted')
+                    return { complete: false }
+                }
+                const counts = await databaseConnection().transaction(async (tx) => {
+                    await erasure.lock(tx, project.id)
+                    // A flow made since the look above must be deleted the same way, not by the cascade.
+                    if (await tx.getRepository('flow').existsBy({ projectId: project.id })) return undefined
+                    const written = await erasure.record(tx, { id: project.id, tenant: request.body.tenant, project: `${project.externalId}`.slice('veritly:project:'.length) })
                     // Connections can span projects. Remove only this project's reference and
                     // erase credentials only when their final project reference disappears.
-                    await tx.query('DELETE FROM app_connection WHERE "platformId"=$1 AND $2=ANY("projectIds") AND cardinality(array_remove("projectIds",$2))=0', [project.platformId, project.id])
+                    const connections = returning<unknown>(await tx.query('DELETE FROM app_connection WHERE "platformId"=$1 AND $2=ANY("projectIds") AND cardinality(array_remove("projectIds",$2))=0 RETURNING 1', [project.platformId, project.id]))
                     await tx.query('UPDATE app_connection SET "projectIds"=array_remove("projectIds",$2),updated=now() WHERE "platformId"=$1 AND $2=ANY("projectIds")', [project.platformId, project.id])
                     await tx.getRepository('project').delete({ id: project.id, platformId: project.platformId })
+                    return { connections: connections.length, ...written }
                 })
+                if (!counts) return { complete: false }
+                request.log.info({ project: project.id, ...counts }, 'veritly project data deleted')
             }
-            return { complete: (await matching(request.body)).length === 0 }
+            const drained = await erasure.drain(request.log, request.body)
+            return { complete: drained && (await matching(request.body)).length === 0 }
         },
     }))
 }

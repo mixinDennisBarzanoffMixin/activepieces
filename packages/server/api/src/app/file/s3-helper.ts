@@ -83,8 +83,10 @@ export const s3Helper = (log: FastifyBaseLogger) => ({
             ContentLength: contentLength,
             ContentEncoding: contentEncoding,
         })
+        // The engine uploads as soon as it has the URL. A deleted project's files are removed again an hour later,
+        // which only holds while no URL from before the deletion lives longer.
         return getSignedUrl(client, command, {
-            expiresIn: dayjs.duration(7, 'days').asSeconds(),
+            expiresIn: dayjs.duration(15, 'minutes').asSeconds(),
         })
     },
     async deleteFiles(s3Keys: string[]): Promise<void> {
@@ -98,13 +100,17 @@ export const s3Helper = (log: FastifyBaseLogger) => ({
         try {
             for (const chunk of chunks) {
                 const deleteObjects = chunk.map(Key => ({ Key }))
-                await getS3Client().send(new DeleteObjectsCommand({
+                const response = await getS3Client().send(new DeleteObjectsCommand({
                     Bucket: getS3BucketName(),
                     Delete: {
                         Objects: deleteObjects,
                         Quiet: true,
                     },
                 }))
+                // S3 answers 200 and names what it kept.
+                if (response.Errors?.length) {
+                    throw new Error(`${response.Errors.length} files were not deleted: ${response.Errors[0].Code}`)
+                }
                 log.info({ count: chunk.length }, 'files deleted from s3')
             }
         }

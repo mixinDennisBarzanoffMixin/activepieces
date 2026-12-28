@@ -61,16 +61,19 @@ export const fileService = (log: FastifyBaseLogger) => ({
                 return saveFileToDb(baseFile, params.data)
             }
             case FileLocation.S3: {
+                const s3Key = await s3Helper(log).constructS3Key(params.platformId, params.projectId, params.type, baseFile.id)
+                // The row first: a deleted project refuses it before anything is stored, and the deletion of a
+                // project that is going reads its keys from these rows.
+                const savedFile = await fileRepo().save({
+                    ...baseFile,
+                    location: FileLocation.S3,
+                    s3Key,
+                })
+                if (isNil(params.data)) {
+                    return savedFile
+                }
                 try {
-                    const s3Key = await s3Helper(log).constructS3Key(params.platformId, params.projectId, params.type, baseFile.id)
-                    if (!isNil(params.data)) {
-                        await s3Helper(log).uploadFile(s3Key, params.data)
-                    }
-                    const savedFile = await fileRepo().save({
-                        ...baseFile,
-                        location: FileLocation.S3,
-                        s3Key,
-                    })
+                    await s3Helper(log).uploadFile(s3Key, params.data)
                     return savedFile
                 }
                 catch (error) {

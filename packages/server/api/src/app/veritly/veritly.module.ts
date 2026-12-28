@@ -3,6 +3,7 @@ import { engineLease } from '../authentication/lib/engine-lease'
 import { jobBroker } from '../workers/job-queue/job-broker'
 import { activities } from './activity'
 import { audit } from './audit'
+import { erasure } from './erasure'
 import { expiries } from './expiry'
 import { ingress } from './ingress/controller'
 import { ingressOutbox } from './ingress/enqueue'
@@ -31,6 +32,7 @@ export const veritlyModule: FastifyPluginAsyncZod = async (app) => {
     audit.start(app.log)
     expiries.start(app.log)
     officeRegistrationCleanup.start(app.log)
+    erasure.start(app.log)
     await app.register(veritlyAutomationController, { prefix: '/v1/veritly' })
     await app.register(veritlyOfficeController, { prefix: '/v1/veritly' })
     await app.register(veritlyDataController, { prefix: '/v1/veritly' })
@@ -40,5 +42,6 @@ export const veritlyModule: FastifyPluginAsyncZod = async (app) => {
         await audit.close()
         await expiries.close()
         await officeRegistrationCleanup.close()
+        await erasure.close()
     })
 }
