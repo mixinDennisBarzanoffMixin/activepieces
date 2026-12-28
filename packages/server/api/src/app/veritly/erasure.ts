@@ -126,7 +126,7 @@ async function remove(log: FastifyBaseLogger, entries: Entry[], pass: number) {
     const removed = await jobs(queues, new Set(idle.map((entry) => entry.projectId)))
     for (const entry of idle) {
         const rows = await unbound(databaseConnection().manager, entry.projectId)
-        log.info({ project: entry.projectId, jobs: removed.get(entry.projectId) ?? 0, rows, pass }, 'veritly project jobs and leftovers deleted')
+        log.info({ project: entry.projectId, jobs: removed.filter((id) => id === entry.projectId).length, rows, pass }, 'veritly project jobs and leftovers deleted')
     }
     return [...done, ...idle.map((entry) => entry.id)]
 }
@@ -142,10 +142,10 @@ async function unbound(tx: EntityManager, id: string) {
 
 /**
  * Queued, delayed and finished jobs carry what they were given, a stored credential among it. One walk through the queues
- * for all the projects; returns how many jobs each lost.
+ * for all the projects; returns the project of every job it removed.
  */
 async function jobs(queues: Queue[], projects: Set<string>) {
-    const removed = new Map<string, number>()
+    const removed: string[] = []
     for (const queue of queues) {
         const found = []
         for (let start = 0; ; start += JOB_PAGE) {
@@ -156,7 +156,7 @@ async function jobs(queues: Queue[], projects: Set<string>) {
         for (const job of found) {
             if (!isNil(job.data.runId)) await distributedStore.delete(redisMetadataKey(job.data.runId))
             await job.remove()
-            removed.set(job.data.projectId, (removed.get(job.data.projectId) ?? 0) + 1)
+            removed.push(job.data.projectId)
         }
     }
     return removed
