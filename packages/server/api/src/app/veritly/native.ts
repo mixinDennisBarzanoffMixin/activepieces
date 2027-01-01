@@ -15,18 +15,24 @@ import { mail } from './mail'
 import { rest } from './rest'
 
 const resource = z.object({ kind: z.enum(['dataset', 'model']), id: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/), revision: z.number().int().positive() }).strict()
-const page = z.object({ surface: z.enum(['report', 'dashboard']), id: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/), revision: z.number().int().positive(), page: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/).optional(), format: z.enum(['pdf', 'png']) }).strict()
+const page = z.object({ surface: z.enum(['report', 'dashboard']), id: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/), page: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/).optional(), format: z.enum(['pdf', 'png']) }).strict()
 
 class Client {
     constructor(private readonly ctx: Scope & { mapped: string }) {}
 
     async email(input: z.infer<typeof mail.schema>) {
-        const entry = await this.call({ route: 'data_report', id: input.report.id })
+        const entry = await this.call({
+            route: 'data_report', id: input.report.id,
+            missing: `Report "${input.report.id}" was not found. It may have been deleted. Choose another report in this step, then run the flow.`,
+        })
         if (entry.state !== 'ready') throw new Failure('conflict', 409, 'Upgrade the saved report before emailing it.')
-        // The email shows a picture of the page as it is now; the PDF from the export step travels beside it.
-        const preview = await this.export({ surface: 'report', ...input.report, format: 'png' })
         const page = entry.report.spec.definition.pages.find((item) => item.id === input.report.page)
-        if (!page) throw new Failure('missing', 404, 'The saved report page was not found.')
+        if (!page) throw new Failure('missing', 404, `Page "${input.report.page}" was not found in report "${entry.report.spec.title}". It may have been deleted. Choose another page in this step, then run the flow.`)
+        // The email shows a picture of the page as it is now; the PDF from the export step travels beside it.
+        const preview = await snapshot({ report: entry.report, page: input.report.page, format: 'png' }, {
+            model: (id) => this.call({ route: 'data_published_semantic_model', id }),
+            query: (id, body) => this.call({ route: 'data_run_semantic_query', id, body }),
+        })
         return mail.report({
             // Reports have no address of their own yet; the link opens their project.
             to: input.to, numbers: input.numbers, name: entry.report.spec.title, page: page.title, link: `/${encodeURIComponent(this.ctx.mapped)}`,
@@ -124,18 +130,23 @@ class Client {
     async export(input: z.infer<typeof page>) {
         if (input.surface === 'dashboard') return this.dashboard(input)
         if (!input.page) throw new ExportError('page_missing', 'Choose the saved report page to export.')
-        const entry = await this.call({ route: 'data_report', id: input.id })
+        const entry = await this.call({
+            route: 'data_report', id: input.id,
+            missing: `Report "${input.id}" was not found. It may have been deleted. Choose another report in this step, then run the flow.`,
+        })
         if (entry.state !== 'ready') throw new Failure('conflict', 409, 'Upgrade the saved report before exporting it.')
-        if (entry.report.revision !== input.revision) throw new Failure('conflict', 409, 'The saved report revision changed.')
-        return snapshot({ report: entry.report, page: input.page, format: input.format }, {
+        const rendered = await snapshot({ report: entry.report, page: input.page, format: input.format }, {
             model: (id) => this.call({ route: 'data_published_semantic_model', id }),
             query: (id, body) => this.call({ route: 'data_run_semantic_query', id, body }),
         })
+        return { ...rendered, revision: entry.report.revision }
     }
 
     private async dashboard(input: z.infer<typeof page>) {
-        const record = await this.call({ route: 'data_dashboard', id: input.id })
-        if (record.revision !== input.revision) throw new Failure('conflict', 409, 'The saved dashboard revision changed.')
+        const record = await this.call({
+            route: 'data_dashboard', id: input.id,
+            missing: `Dashboard "${input.id}" was not found. It may have been deleted. Choose another dashboard in this step, then run the flow.`,
+        })
         const grid = record.spec.grid
         // Dashboards have a responsive grid, not a physical page. Export at 160 px per grid column.
         const width = grid.columns * 160 + (grid.columns - 1) * grid.gap
@@ -151,7 +162,8 @@ class Client {
                 width: tile.frame.width * (160 + grid.gap) - grid.gap,
                 height: tile.frame.height * (grid.row_height + grid.gap) - grid.gap }
         })
-        return print({ title: record.spec.title, page: 'Dashboard', width, height, visuals }, input.format)
+        const printed = await print({ title: record.spec.title, page: 'Dashboard', width, height, visuals }, input.format)
+        return { ...printed, revision: record.revision }
     }
 
     private async chart(spec: ChartSpec): Promise<ChartSpec> {
@@ -187,7 +199,7 @@ class Client {
         return finish()
     }
 
-    private async call<Name extends Route>(input: { route: Name, id: string, revision?: number, body?: unknown, key?: string, run?: string }) {
+    private async call<Name extends Route>(input: { route: Name, id: string, revision?: number, body?: unknown, key?: string, run?: string, missing?: string }) {
         const spec = dataRoutes[input.route]
         const capability = spec.capability.capability
         if (capability !== 'project:read' && capability !== 'project:write') throw new Failure('rejected', 422, 'Unsupported native data operation.')
@@ -217,6 +229,7 @@ class Client {
         if (!spec.responses.statuses.some((status) => status === response.status)) {
             const error = decodeDataRouteError(input.route, response.status, response.data)
             if (error.code === 'source_failed' && 'cause' in error && typeof error.cause === 'string') throw source(error.cause)
+            if (error.code === 'resource_not_found' && input.missing) throw new Failure('resource_not_found', response.status, input.missing)
             throw refusal(error.code, response.status)
         }
         return decodeRouteResponse('data', input.route, response.status, response.data)

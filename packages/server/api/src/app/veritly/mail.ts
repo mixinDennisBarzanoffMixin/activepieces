@@ -7,7 +7,7 @@ const schema = z.object({
     to: z.array(z.string().email().max(254)).min(1).max(20),
     numbers: z.array(z.object({ label: z.string().min(1).max(24), value: z.string().min(1).max(16) }).strict()).max(3),
     file: z.object({ name: z.string().min(1).max(140), data: z.string().min(1).max(12 * 1024 * 1024) }).strict().nullable(),
-    report: z.object({ id: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/), revision: z.number().int().positive(), page: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/) }).strict(),
+    report: z.object({ id: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/), page: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/) }).strict(),
 }).strict()
 
 // The one place a message leaves Veritly. Development points this at Mailpit; the real provider is not chosen yet.
