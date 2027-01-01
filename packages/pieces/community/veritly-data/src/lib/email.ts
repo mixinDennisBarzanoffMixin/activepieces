@@ -10,7 +10,6 @@ export const email = createAction({
     props: {
         to: Property.Array({ displayName: 'To', required: true }),
         id: Property.ShortText({ displayName: 'Report ID', required: true }),
-        revision: Property.Number({ displayName: 'Saved report revision', required: true }),
         page: Property.ShortText({ displayName: 'Page ID', required: true }),
         attachment: Property.File({ displayName: 'PDF to attach', description: 'The file from an Export Report Page step.', required: false }),
         numbers: Property.Array({
@@ -28,7 +27,7 @@ export const email = createAction({
                 to: z.array(z.string()).parse(ctx.propsValue.to),
                 numbers: z.array(z.object({ label: z.string(), value: z.string() })).parse(ctx.propsValue.numbers === undefined ? [] : ctx.propsValue.numbers),
                 file: file ? { name: file.filename, data: file.data.toString('base64') } : null,
-                report: { id: ctx.propsValue.id, revision: ctx.propsValue.revision, page: ctx.propsValue.page },
+                report: { id: ctx.propsValue.id, page: ctx.propsValue.page },
             } } }),
         )
     },

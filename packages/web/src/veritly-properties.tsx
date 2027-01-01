@@ -315,10 +315,6 @@ function Form(props: Properties) {
               resources.find((row) => row.id === event.value)?.revision,
             );
           if (event.propertyName === 'id' && action === 'export_report') {
-            set(
-              'revision',
-              reports.data?.find((row) => row.id === event.value)?.revision,
-            );
             set('page', '');
           }
         }}
