@@ -58,12 +58,14 @@ class Client {
         const target = input.id === undefined ? undefined : await this.call({ route: 'data_dataset', id })
         const name = input.name === undefined && target ? target.spec.name : csv.name(input)
         if (!bytes.length || bytes.length > 8 * 1024 * 1024) throw new Failure('limit', 422, 'The CSV must contain between 1 byte and 8 MiB.')
+        // This file only carries the run's rows into the table, so the name an earlier run used is no refusal.
         const reserved = await this.call({ route: 'data_reserve_asset', id: '', key: 'csv-reserve', run: root, body: {
             name: `${name}.csv`, format: { kind: 'csv' }, size: bytes.length, checksum: createHash('sha256').update(bytes).digest('hex'),
+            replace: true,
         } })
         const receipt = reserved.kind === 'complete' ? reserved.receipt : await (async () => {
             await csv.upload(reserved.upload, bytes)
-            return this.call({ route: 'data_finalize_asset', id: '', body: { asset: reserved.asset, token: reserved.upload.token } })
+            return this.call({ route: 'data_finalize_asset', id: '', body: { asset: reserved.asset, token: reserved.upload.token, replace: true } })
         })()
         const end = Date.now() + 10000
         const finish = async (): Promise<void> => {
