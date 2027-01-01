@@ -12,18 +12,16 @@ import { jobQueue } from '../workers/job-queue/job-queue'
 import { returning } from './postgres'
 
 /** Tables that name a project without a foreign key, so deleting the project row leaves them behind. */
-const UNBOUND = [
-    'store-entry',
-    'variable',
-    'mcp',
-    'mcp_oauth_token',
-    'mcp_oauth_authorization_code',
-    'alert',
-    'audit_event',
-    'knowledge_base_chunk',
-    'webhook_simulation',
-    'app_event_routing',
-]
+export const UNBOUND = [
+    { table: 'store-entry', column: 'projectId', key: 'id' },
+    { table: 'variable', column: 'projectId', key: 'id' },
+    { table: 'mcp_oauth_token', column: 'projectId', key: 'id' },
+    { table: 'mcp_oauth_authorization_code', column: 'projectId', key: 'id' },
+    { table: 'knowledge_base_chunk', column: 'projectId', key: 'id' },
+    { table: 'app_event_routing', column: 'projectId', key: 'id' },
+    { table: 'veritly_history_preview', column: 'project', key: 'id' },
+    { table: 'veritly_project_restore', column: 'project', key: 'project' },
+] as const
 const BATCH = 500
 const SWEEP_MS = 60_000
 const JOB_PAGE = 500
@@ -49,7 +47,7 @@ export const erasure = {
             [input.id, input.tenant, input.project],
         ))
         await tx.query('INSERT INTO veritly_erasure ("projectId",tenant,project) VALUES ($1,$2,$3)', [input.id, input.tenant, input.project])
-        return { storedFiles: files.length, rows: await unbound(tx, input.id) }
+        return { storedFiles: files.length, rows: await unbound(tx, input) }
     },
 
     /**
@@ -58,7 +56,7 @@ export const erasure = {
      */
     async drain(log: FastifyBaseLogger, input: { tenant: string, project: string | null }): Promise<boolean> {
         const pending = async (): Promise<Entry[]> => databaseConnection().query(
-            `SELECT id,"projectId",key FROM veritly_erasure
+            `SELECT id,"projectId",project,key FROM veritly_erasure
              WHERE due IS NULL AND tenant=$1 AND ($2::varchar IS NULL OR project=$2) ORDER BY id LIMIT $3`,
             [input.tenant, input.project, BATCH],
         )
@@ -97,7 +95,7 @@ async function sweep(log: FastifyBaseLogger) {
         timeoutInSeconds: 5,
         fn: async () => {
             const entries: Entry[] = await databaseConnection().query(
-                `SELECT id,"projectId",key FROM veritly_erasure
+                `SELECT id,"projectId",project,key FROM veritly_erasure
                  WHERE due<=now() OR (due IS NULL AND created<=now() - interval '1 hour') ORDER BY created,id LIMIT $1`,
                 [BATCH],
             )
@@ -125,17 +123,19 @@ async function remove(log: FastifyBaseLogger, entries: Entry[], pass: number) {
     if (idle.length === 0) return done
     const removed = await jobs(queues, new Set(idle.map((entry) => entry.projectId)))
     for (const entry of idle) {
-        const rows = await unbound(databaseConnection().manager, entry.projectId)
+        const rows = await unbound(databaseConnection().manager, { id: entry.projectId, project: entry.project })
         log.info({ project: entry.projectId, jobs: removed.filter((id) => id === entry.projectId).length, rows, pass }, 'veritly project jobs and leftovers deleted')
     }
     return [...done, ...idle.map((entry) => entry.id)]
 }
 
-async function unbound(tx: EntityManager, id: string) {
+async function unbound(tx: EntityManager, target: { id: string, project: string }) {
     const counts: Record<string, number> = {}
-    for (const table of UNBOUND) {
-        const rows = returning<unknown>(await tx.query(`DELETE FROM "${table}" WHERE "projectId"=$1 RETURNING 1`, [id]))
-        if (rows.length > 0) counts[table] = rows.length
+    for (const item of UNBOUND) {
+        const rows = returning<unknown>(
+            await tx.query(`DELETE FROM "${item.table}" WHERE "${item.column}"=$1 RETURNING 1`, [target[item.key]]),
+        )
+        if (rows.length > 0) counts[item.table] = rows.length
     }
     return counts
 }
@@ -162,4 +162,4 @@ async function jobs(queues: Queue[], projects: Set<string>) {
     return removed
 }
 
-type Entry = { id: string, projectId: string, key: string | null }
+type Entry = { id: string, projectId: string, project: string, key: string | null }
