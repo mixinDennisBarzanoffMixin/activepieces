@@ -4,7 +4,7 @@ import { safeHttp } from '@activepieces/server-utils'
 import type { ChartSpec, QuerySpec, RunDraftSemanticQuery } from '@veritly/contracts'
 import { dataRoutes, decodeDataRouteError, decodeRouteResponse } from '@veritly/contracts/client'
 import { strict } from '@veritly/contracts/zod'
-import { batch, execute, ExportError, print, snapshot } from '@veritly/report-export'
+import { batch, coded, execute, ExportError, print, snapshot } from '@veritly/report-export'
 import type { FastifyBaseLogger } from 'fastify'
 import { z } from 'zod'
 import { flowRunRepo } from '../flows/flow-run/flow-run-service'
@@ -279,6 +279,7 @@ function failure(error: unknown) {
     if (error instanceof csv.Error) return { status: 422, code: error.code, message: error.message }
     if (error instanceof mail.Error) return { status: 503, code: error.code, message: error.message }
     if (error instanceof ExportError) return { status: 422, code: error.code, message: error.message.slice(0, 512) }
+    if (coded(error, 'user_error')) return { status: 422, code: 'visual_invalid', message: error.message.slice(0, 512) }
     if (error instanceof Failure) return { status: error.status, code: error.code, message: error.message }
     // Export/compiler faults must not disclose source rows or provider response bodies.
     return { status: 503, code: 'unavailable', message: 'The native action could not complete. Check the saved resource, source query and report renderer.' }
